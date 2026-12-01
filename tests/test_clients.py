@@ -238,3 +238,46 @@ def test_the_vscode_panel_can_add_a_client_with_the_api_key(app):
     assert [c["name"] for c in app.get("/v1/clients", headers=h).json()] == ["Acme"]
     assert app.post("/v1/clients", json={"name": "acme"}, headers=h).status_code == 409
     assert app.post("/v1/clients", json={"name": "x"}).status_code == 401  # no key, no client
+
+
+# ---- many sessions for a client from a proxy list ----
+def _client_sessions(app, cid):
+    return [p for p in app.get("/api/state").json()["profiles"] if p["client_id"] == cid]
+
+
+def test_a_proxy_list_makes_one_session_per_proxy_under_the_client(app):
+    acme = app.post("/api/clients", json={"name": "Acme"}).json()
+    app.post("/api/profiles", json={"name": "first", "client_id": acme["id"], "proxy": "http://9.9.9.9:80"})
+    r = app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": "1.2.3.4:8080:u1:p@ss\n\n# a comment\nu2:pw:5.6.7.8:9000\nsocks5://u3:p@7.7.7.7:1080",
+                                                               "proxy_name": "US resi"})
+    assert r.status_code == 200 and r.json()["created"] == 3
+    made = {p["name"]: p for p in _client_sessions(app, acme["id"])}
+    assert sorted(made) == ["Acme 2", "Acme 3", "Acme 4", "first"]  # numbered after the session it already had
+    assert made["Acme 2"]["proxy"] == {"server": "http://1.2.3.4:8080", "username": "u1", "password": "p@ss", "name": "US resi 2"}
+    assert made["Acme 4"]["proxy"]["server"] == "socks5://7.7.7.7:1080"
+    assert made["Acme 3"]["start_url"] == "https://www.reddit.com/login"
+
+
+def test_a_bad_proxy_list_creates_nothing_and_says_which_lines(app):
+    acme = app.post("/api/clients", json={"name": "Acme"}).json()
+    app.post("/api/profiles", json={"name": "elsewhere", "proxy": "http://u:p@4.4.4.4:80"})  # any session in the team counts
+    bad = "1.2.3.4:8080:u:p\nnot a proxy\n1.2.3.4:8080:u2:p\nhttps://u:p@1.2.3.4:8080\n4.4.4.4:80:u:p"
+    r = app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": bad})
+    assert r.status_code == 400
+    d = r.json()["detail"]
+    assert "Line 2: can't read 'not a proxy'" in d
+    assert "Line 4 repeats line 1" in d  # same exit and user, whatever the scheme
+    assert "Line 5 is already the proxy of elsewhere" in d
+    assert "Line 3" not in d  # same host, other user: a different exit on most providers
+    assert _client_sessions(app, acme["id"]) == []
+
+
+def test_proxy_list_limits(app):
+    acme = app.post("/api/clients", json={"name": "Acme"}).json()
+    assert app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": "  \n# only a comment"}).status_code == 400
+    many = "\n".join(f"10.0.{i // 250}.{i % 250}:8080" for i in range(101))
+    r = app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": many})
+    assert r.status_code == 400 and "at most 100" in r.json()["detail"]
+    assert app.post("/api/clients/999/sessions", json={"proxies": "1.2.3.4:80"}).status_code == 404
+    r = app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": "1.2.3.4:80", "name": "acme-run"})  # no {n}: one is added
+    assert [p["name"] for p in _client_sessions(app, acme["id"])] == ["acme-run 1"]

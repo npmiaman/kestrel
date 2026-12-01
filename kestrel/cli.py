@@ -36,6 +36,34 @@ def parse_proxy(url: str | None) -> dict | None:
     return out
 
 
+def parse_proxy_line(line: str) -> dict:
+    """One line of a provider's proxy list, in any of the usual shapes, optionally with a scheme in front:
+    scheme://user:pass@host:port | user:pass@host:port | host:port:user:pass | user:pass:host:port | host:port."""
+    from urllib.parse import quote
+    raw = line.strip()
+    scheme, rest = (raw.split("://", 1) if "://" in raw else ("http", raw))
+    scheme = scheme.lower()
+    if scheme not in ("http", "https", "socks5"):
+        raise BadInput(f"unsupported proxy type {scheme!r} (use http, https or socks5)")
+    parts = rest.split(":")
+    q = lambda x: quote(x, safe="")
+    if len(parts) >= 4 and parts[1].isdigit():  # host:port:user:pass (the usual provider export; the password may hold ':' or '@')
+        rest = f"{q(parts[2])}:{q(':'.join(parts[3:]))}@{parts[0]}:{parts[1]}"
+    elif len(parts) == 4 and parts[3].isdigit() and "@" not in rest:  # user:pass:host:port
+        rest = f"{q(parts[0])}:{q(parts[1])}@{parts[2]}:{parts[3]}"
+    elif "@" in rest:  # user:pass@host:port, split on the last @ so a password may contain one
+        cred, hostport = rest.rsplit("@", 1)
+        user, _, pw = cred.partition(":")
+        from urllib.parse import unquote  # URLs usually carry encoded credentials already: decode, then encode once
+        rest = f"{q(unquote(user))}:{q(unquote(pw))}@{hostport}" if cred else hostport
+    elif len(parts) != 2 or not parts[1].isdigit():
+        raise BadInput(f"can't read {raw!r} as a proxy; use host:port:user:pass or scheme://user:pass@host:port")
+    try:
+        return parse_proxy(f"{scheme}://{rest}")
+    except ValueError:
+        raise BadInput(f"can't read {raw!r} as a proxy; use host:port:user:pass or scheme://user:pass@host:port")
+
+
 def proxy_url(p: dict | None) -> str:
     if not p:
         return ""

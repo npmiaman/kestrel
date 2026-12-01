@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .cli import BadInput, parse_proxy, proxy_url
+from .cli import BadInput, parse_proxy, parse_proxy_line, proxy_url
 from . import control
 from .client import Client, KestrelError, load_config, save_config
 
@@ -149,6 +149,12 @@ class EditProfile(BaseModel):
 class ClientIn(BaseModel):
     name: str
     notes: str = ""
+
+
+class ClientBulkIn(BaseModel):
+    proxies: str  # a provider's list: one proxy per line, one browser session per proxy
+    name: str = ""  # "{n}" = the session's number; default "<client> {n}"
+    proxy_name: str = ""  # label for the proxies, e.g. "US residential"; numbered like the sessions
 
 
 class ClientEdit(BaseModel):
@@ -527,6 +533,64 @@ def make_app() -> FastAPI:
     @app.delete("/api/clients/{cid}")
     def remove_client(cid: int):
         return client().delete_client(cid)
+
+    MAX_BULK = 100
+
+    def client_bulk(c: Client, tid: int, cid: int, body: ClientBulkIn) -> dict:
+        """Several browser sessions for one client from a list of proxies: one session per proxy, never two on one proxy.
+        Every line is checked before anything is created, so a bad list creates nothing."""
+        from . import extension
+        from .engine import bulk_create, default_canvas, host_os
+        extension.require()
+        cl = next((x for x in c.clients(tid) if x["id"] == cid), None)
+        if cl is None:
+            raise HTTPException(404, "client not found")
+        lines = [(i, l.strip()) for i, l in enumerate(body.proxies.splitlines(), 1) if l.strip() and not l.strip().startswith("#")]
+        if not lines:
+            raise BadInput("Paste at least one proxy, one per line.")
+        if len(lines) > MAX_BULK:
+            raise BadInput(f"That's {len(lines)} proxies; add at most {MAX_BULK} sessions at a time.")
+        key = lambda p: (p["server"].split("://", 1)[1].lower(), p.get("username") or "")  # same exit, whatever the scheme
+        taken = {key(p["proxy"]): p["name"] for p in c.profiles(tid) if isinstance(p.get("proxy"), dict) and p["proxy"].get("server", "").count("://")}
+        problems, parsed, seen = [], [], {}
+        for n, line in lines:
+            try:
+                px = parse_proxy_line(line)
+            except BadInput as e:
+                problems.append(f"Line {n}: {e}")
+                continue
+            k = key(px)
+            if k in seen:
+                problems.append(f"Line {n} repeats line {seen[k]}: each session needs its own proxy.")
+            elif k in taken:
+                problems.append(f"Line {n} is already the proxy of {taken[k]}: sessions on one proxy get linked by Reddit.")
+            seen.setdefault(k, n)
+            parsed.append(px)
+        if problems:
+            raise BadInput(" ".join(problems[:6]) + (f" (and {len(problems) - 6} more)" if len(problems) > 6 else ""))
+        mine = [p for p in c.profiles(tid) if p.get("client_id") == cid]
+        pattern = (body.name.strip() or f"{cl['name']} {{n}}")[:80]
+        if "{n}" not in pattern:
+            pattern += " {n}"
+        label = body.proxy_name.strip()[:50]
+        start = len(mine) + 1
+        if label:
+            for i, px in enumerate(parsed):
+                px["name"] = f"{label} {start + i}"
+        os_name = host_os()
+        made = bulk_create(c, tid, len(parsed), name=pattern, os_name=os_name, proxies=parsed, start_n=start,
+                           start_url="https://www.reddit.com/login", canvas=default_canvas(os_name), client_id=cid)
+        return {"created": len(made), "sessions": [{"id": p["id"], "name": p["name"]} for p in made]}
+
+    @app.post("/api/clients/{cid}/sessions")
+    def bulk_sessions(cid: int, body: ClientBulkIn):
+        c = client()
+        return client_bulk(c, team(c), cid, body)
+
+    @app.post("/v1/clients/{cid}/sessions")
+    def v1_bulk_sessions(cid: int, body: ClientBulkIn):
+        c = client()
+        return client_bulk(c, team(c), cid, body)
 
     @app.get("/v1/clients")
     def v1_clients():

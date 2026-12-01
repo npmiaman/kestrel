@@ -119,3 +119,22 @@ def test_a_client_with_sessions_cant_be_deleted_from_the_page(browser):
     page.wait_for_selector("#c_name")
     assert page.input_value("#c_name") == "Acme"
     assert page.is_disabled("[role=dialog] button:has-text('Delete')")
+
+
+@needs_ui
+def test_a_proxy_list_adds_one_session_per_proxy(browser):
+    api = FakeApi(agency())
+    api.routes[r"POST /clients/1/sessions"] = {"created": 2, "sessions": []}
+    page = open_ui(browser, api)
+    page.click("[data-client='Acme']")
+    page.click("main button:has-text('From proxy list')")
+    page.wait_for_selector("[role=dialog] >> text=Add browser sessions for Acme")
+    assert page.input_value("#bulk_name") == "Acme {n}"
+    assert page.is_disabled("#bulk_go") and page.inner_text("#bulk_count") == "No proxies yet"
+    page.fill("#bulk_proxies", "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n")
+    assert page.inner_text("#bulk_count") == "2 proxies → 2 browser sessions"
+    page.fill("#bulk_label", "US resi")
+    shot(page, "bulk")
+    page.click("#bulk_go")
+    page.wait_for_selector("[role=dialog]", state="detached")
+    assert api.called("POST", "/clients/1/sessions") == [{"proxies": "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n", "name": "Acme {n}", "proxy_name": "US resi"}]

@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Briefcase, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, Briefcase, ListPlus, Pencil, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as React from "react";
 import { api } from "@/lib/api";
@@ -53,6 +53,42 @@ function ClientDialog({ open, client, onClose, onDeleted }: { open: boolean; cli
 
 const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
+/** Paste a provider's proxy list: one browser session per proxy, all filed under this client. The app checks every line (format,
+ * repeats, proxies another session already uses) before it creates anything. */
+function AddFromProxies({ c, open, onClose }: { c: Client; open: boolean; onClose: () => void }) {
+  const { act } = useKestrel();
+  const [list, setList] = React.useState(""); const [name, setName] = React.useState(""); const [label, setLabel] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => { if (open) { setList(""); setName(`${c.name} {n}`); setLabel(""); } }, [open, c.name]);
+  const n = list.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#")).length;
+  const go = async () => {
+    setBusy(true);
+    const ok = await act(() => api("POST", `/clients/${c.id}/sessions`, { proxies: list, name: name.trim(), proxy_name: label.trim() }),
+      `Added ${count(n, "browser session")} to ${c.name}`);
+    setBusy(false); if (ok) onClose();
+  };
+  return (
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Add browser sessions for ${c.name}`}
+      description="One session per proxy, each with its own identity. Nothing is created until every line checks out.">
+      <form noValidate onSubmit={(e) => { e.preventDefault(); if (n) go(); }} className="space-y-4">
+        <Field label="Proxies, one per line" hint={<>Any of: <code>host:port:user:pass</code>, <code>user:pass@host:port</code>, <code>socks5://user:pass@host:port</code>. A proxy can&apos;t be used twice, or by a session you already have.</>}>
+          <Textarea id="bulk_proxies" mono rows={8} value={list} onChange={(e) => setList(e.target.value)} placeholder={"1.2.3.4:8080:user:pass\n5.6.7.8:8080:user:pass"} autoFocus spellCheck={false} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Session names" hint="{n} is the number."><Input id="bulk_name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Proxy label" hint="Optional, e.g. the provider."><Input id="bulk_label" value={label} maxLength={50} onChange={(e) => setLabel(e.target.value)} placeholder="US residential" /></Field>
+        </div>
+        <div className="flex items-center gap-2 pt-1">
+          <span id="bulk_count" className="text-sm text-mute">{n ? `${count(n, "proxy", "proxies")} → ${count(n, "browser session")}` : "No proxies yet"}</span>
+          <span className="flex-1" />
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button id="bulk_go" type="submit" variant="primary" loading={busy} disabled={!n || n > 100}>{busy ? "Creating…" : n > 100 ? "At most 100" : `Create ${n || ""}`.trim()}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function ClientCard({ c, sessions, onOpen }: { c: Client; sessions: Profile[]; onOpen: () => void }) {
   const open = sessions.filter((p) => p.running_here || p.running).length;
   return (
@@ -74,7 +110,7 @@ function ClientCard({ c, sessions, onOpen }: { c: Client; sessions: Profile[]; o
 function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
   const { s, canAdmin } = useKestrel(); const nav = useNav();
   const sessions = (s.profiles ?? []).filter((p) => p.client_id === c.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const [add, setAdd] = React.useState(false); const [editC, setEditC] = React.useState(false);
+  const [add, setAdd] = React.useState(false); const [many, setMany] = React.useState(false); const [editC, setEditC] = React.useState(false);
   const [edit, setEdit] = React.useState<Profile | null>(null); const [share, setShare] = React.useState<Profile | null>(null);
   const [pg, setPg] = React.useState<number | null>(null); const [modes, setModes] = React.useState<Record<number, string>>({});
   return (
@@ -83,6 +119,7 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
       <PageHead title={c.name} sub={c.notes || "Each browser session has its own identity, its own cookies and its own proxy."}
         actions={<>
           {canAdmin && <Button onClick={() => setEditC(true)}><Pencil aria-hidden /> Edit client</Button>}
+          <Button onClick={() => setMany(true)}><ListPlus aria-hidden /> From proxy list</Button>
           <Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add browser session</Button>
         </>} />
       <p className="mb-3 text-sm text-mute">{count(sessions.length, "browser session")} · {sessions.filter((p) => p.running_here).length} open on this computer</p>
@@ -102,11 +139,12 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
             </AnimatePresence>
           </>
         ) : (
-          <EmptyState title="No browser sessions yet" body={`Add ${c.name}'s first browser session. It gets its own identity and runs on the proxy you give it.`}
-            action={<Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add browser session</Button>} />
+          <EmptyState title="No browser sessions yet" body={`Add ${c.name}'s browser sessions: one at a time, or one per proxy from your provider's list.`}
+            action={<div className="flex flex-wrap justify-center gap-2"><Button onClick={() => setMany(true)}><ListPlus aria-hidden /> From proxy list</Button><Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add browser session</Button></div>} />
         )}
       </Card>
       <AddAccount open={add} onClose={() => setAdd(false)} client={c} />
+      <AddFromProxies c={c} open={many} onClose={() => setMany(false)} />
       <ClientDialog open={editC} client={c} onClose={() => setEditC(false)} onDeleted={onBack} />
       <EditAccount p={edit} onClose={() => setEdit(null)} />
       <ShareAccount p={share} onClose={() => setShare(null)} onInvite={() => nav("team", "members")} />
