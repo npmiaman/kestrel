@@ -68,7 +68,7 @@ function AddFromProxies({ c, open, onClose }: { c: Client; open: boolean; onClos
     setBusy(false); if (ok) onClose();
   };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Add browsers for ${c.name}`} description="Paste proxies, one per line. Each proxy gets its own browser.">
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Add proxies for ${c.name}`} description="Paste proxies, one per line. Each proxy gets its own browser.">
       <form noValidate onSubmit={(e) => { e.preventDefault(); if (n) go(); }} className="space-y-4">
         <Textarea id="bulk_proxies" aria-label="Proxies, one per line" mono rows={8} value={list} onChange={(e) => setList(e.target.value)} placeholder="Paste your proxies here, one per line" autoFocus spellCheck={false} />
         <Field label="Name" hint={`Named ${base} 1${n > 1 ? `, ${base} 2` : ""}${n > 2 ? ", …" : ""}`}><Input id="bulk_name" value={name} maxLength={70} onChange={(e) => setName(e.target.value)} /></Field>
@@ -76,7 +76,7 @@ function AddFromProxies({ c, open, onClose }: { c: Client; open: boolean; onClos
           <span id="bulk_count" className="text-sm text-mute">{n ? `${n} ${n === 1 ? "proxy" : "proxies"} = ${count(n, "browser")}` : ""}</span>
           <span className="flex-1" />
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button id="bulk_go" type="submit" variant="primary" loading={busy} disabled={!n || n > 100}>{busy ? "Adding…" : n > 100 ? "Max 100" : n ? `Add ${count(n, "browser")}` : "Add"}</Button>
+          <Button id="bulk_go" type="submit" variant="primary" loading={busy} disabled={!n || n > 100}>{busy ? "Adding…" : n > 100 ? "Max 100" : n ? `Add ${n} ${n === 1 ? "proxy" : "proxies"}` : "Add"}</Button>
         </div>
       </form>
     </Modal>
@@ -113,8 +113,8 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
       <PageHead title={c.name} sub={c.notes || "Each browser has its own proxy."}
         actions={<>
           {canAdmin && <Button onClick={() => setEditC(true)}><Pencil aria-hidden /> Edit client</Button>}
-          <Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add browsers</Button>
-          <Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add one browser</Button>
+          <Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add proxies</Button>
+          <Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add one proxy</Button>
         </>} />
       <p className="mb-3 text-sm text-mute">{count(sessions.length, "browser")} · {sessions.filter((p) => p.running_here).length} open</p>
       <Card role="table" aria-label={`${c.name} browsers`}>
@@ -133,8 +133,8 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
             </AnimatePresence>
           </>
         ) : (
-          <EmptyState title="No browsers yet" body="Paste your proxies to add them."
-            action={<div className="flex flex-wrap justify-center gap-2"><Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add browsers</Button><Button onClick={() => setAdd(true)}><Plus aria-hidden /> Add one browser</Button></div>} />
+          <EmptyState title="No proxies yet" body="Paste your proxies. Each one gets its own browser."
+            action={<div className="flex flex-wrap justify-center gap-2"><Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add proxies</Button><Button onClick={() => setAdd(true)}><Plus aria-hidden /> Add one proxy</Button></div>} />
         )}
       </Card>
       <AddAccount open={add} onClose={() => setAdd(false)} client={c} />

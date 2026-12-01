@@ -218,12 +218,12 @@ def test_a_client_that_isnt_ready_shows_whats_next(panel):
 def test_add_sessions_from_a_proxy_list_goes_to_kestrel_not_the_chat(panel):
     home(panel)
     panel.click("[data-client-card='Beta Co'] [data-act='add']")
-    assert panel.locator("#modal").is_visible() and panel.inner_text("#mtitle") == "Add browsers for Beta Co"
+    assert panel.locator("#modal").is_visible() and panel.inner_text("#mtitle") == "Add proxies for Beta Co"
     assert panel.inner_text("#mdesc") == "Paste proxies, one per line. Each proxy gets its own browser."
     assert panel.input_value("#mname") == "Beta Co" and panel.is_disabled("#mgo")
     assert panel.locator("#mlabel").count() == 0 and "{n}" not in panel.inner_text("#modal")  # nothing technical on show
     panel.fill("#mproxies", "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p")
-    assert panel.inner_text("#mcount") == "2 proxies = 2 browsers" and panel.inner_text("#mgo") == "Add 2 browsers"
+    assert panel.inner_text("#mcount") == "2 proxies = 2 browsers" and panel.inner_text("#mgo") == "Add 2 proxies"
     assert panel.inner_text("#mprev") == "Named Beta Co 1, Beta Co 2"
     panel.click("#mgo")
     assert sent(panel, "bulkSessions") == [{"type": "bulkSessions", "cid": 2, "proxies": "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p", "name": "Beta Co {n}", "proxy_name": ""}]
@@ -288,7 +288,7 @@ def test_a_client_with_no_sessions_has_one_clear_next_step(panel):
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
     card = panel.locator("[data-client-card='Ishit']")
     card.wait_for()
-    assert card.locator(".dpill").inner_text() == "No browsers"
+    assert card.locator(".dpill").inner_text() == "No proxies"
     assert card.locator("[data-act='add']").count() == 1 and card.locator("[data-act='run']").count() == 0
     card.locator("[data-act='add']").click()
-    assert panel.inner_text("#mtitle") == "Add browsers for Ishit"
+    assert panel.inner_text("#mtitle") == "Add proxies for Ishit"

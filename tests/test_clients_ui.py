@@ -73,8 +73,8 @@ def test_adding_a_clients_session_needs_a_proxy_and_files_it_under_the_client(br
     api = FakeApi(agency())
     page = open_ui(browser, api)
     page.click("[data-client='Beta Co']")
-    page.click("main button:has-text('Add one browser') >> nth=0")
-    page.wait_for_selector("[role=dialog] >> text=Add a browser for Beta Co")
+    page.click("main button:has-text('Add one proxy') >> nth=0")
+    page.wait_for_selector("[role=dialog] >> text=Add a proxy for Beta Co")
     assert "required" in page.inner_text("[role=dialog]")
     page.fill("#n_name", "beta-2")
     assert page.is_disabled("#n_go"), "no proxy yet"
@@ -127,12 +127,12 @@ def test_a_proxy_list_adds_one_session_per_proxy(browser):
     api.routes[r"POST /clients/1/sessions"] = {"created": 2, "sessions": []}
     page = open_ui(browser, api)
     page.click("[data-client='Acme']")
-    page.click("main button:has-text('Add browsers')")
-    page.wait_for_selector("[role=dialog] >> text=Add browsers for Acme")
+    page.click("main button:has-text('Add proxies')")
+    page.wait_for_selector("[role=dialog] >> text=Add proxies for Acme")
     assert page.input_value("#bulk_name") == "Acme" and page.locator("#bulk_label").count() == 0
     assert page.is_disabled("#bulk_go") and "{n}" not in page.inner_text("[role=dialog]")
     page.fill("#bulk_proxies", "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n")
-    assert page.inner_text("#bulk_count") == "2 proxies = 2 browsers" and page.inner_text("#bulk_go") == "Add 2 browsers"
+    assert page.inner_text("#bulk_count") == "2 proxies = 2 browsers" and page.inner_text("#bulk_go") == "Add 2 proxies"
     assert "Named Acme 1, Acme 2" in page.inner_text("[role=dialog]")
     shot(page, "bulk")
     page.click("#bulk_go")

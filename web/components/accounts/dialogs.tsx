@@ -54,7 +54,7 @@ export function AddAccount({ open, onClose, client }: { open: boolean; onClose: 
     setBusy(false); if (ok) { setName(""); setPx(emptyProxy()); setErr(""); onClose(); }
   }
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Add a browser for ${client.name}` : "Add an account"} description={client ? "It gets its own proxy." : "Each account gets its own browser identity that stays the same for its whole life."}>
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Add a proxy for ${client.name}` : "Add an account"} description={client ? "It gets its own proxy." : "Each account gets its own browser identity that stays the same for its whole life."}>
       {x.ext?.installed === false && x.ext.required !== false ? <InstallExtension x={x} onClose={onClose} /> :
       <form noValidate onSubmit={(e) => { e.preventDefault(); go(); }} className="space-y-4">
         <Field label="Name"><Input id="n_name" value={name} onChange={(e) => setName(e.target.value)} placeholder={client ? `${client.name} 1` : "Reddit 1"} autoFocus /></Field>

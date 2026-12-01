@@ -504,7 +504,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.3';
+  const UI_VERSION = '0.7.4';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -714,7 +714,7 @@
   const sessState = x => x.doing ? ['pulse', x.doing, ' now'] : x.open_here ? ['dot', 'Open', ' ok'] : x.in_use_by ? ['dot', `${x.in_use_by} is using it`, ''] : !x.proxy ? ['warn', 'No proxy', ' bad'] : ['dot', 'Closed', ' mut'];
   let dashFlash = '', modalCid = null, modalBusy = false;
   // what the client needs next, in order: sessions, then its product, then the agent
-  const clientStatus = c => !c.sessions.length ? ['No browsers', 'warn'] : !c.has_setup ? ['No product', 'warn']
+  const clientStatus = c => !c.sessions.length ? ['No proxies', 'warn'] : !c.has_setup ? ['No product', 'warn']
     : c.working ? ['Running', 'live'] : c.open ? [`${c.open} open`, 'ok'] : ['Ready', 'ok'];
   function renderDash() {
     if (!dashData) { dash.innerHTML = `<div class="dmsg">${dashErr ? esc(dashErr) : 'Loading the dashboard…'}</div>`; return; }
@@ -740,7 +740,7 @@
           <span class="dpill ${stTone}">${stTone === 'live' ? gl('pulse', 10) : ''}${esc(stText)}</span><span class="sp"></span><span class="dchev${open ? ' dopen' : ''}">${gl('chev', 11)}</span></button></div>
         ${c.notes ? `<div class="dnote">${esc(c.notes)}</div>` : ''}
         ${ready ? `<div class="dmeta">${esc(meta)}</div>` : `<div class="dsteps">${[
-          [c.sessions.length > 0, c.sessions.length ? plural(c.sessions.length, 'browser') : 'Add browsers', 'add', 'Add browsers'],
+          [c.sessions.length > 0, c.sessions.length ? plural(c.sessions.length, 'browser') : 'Add proxies', 'add', 'Add proxies'],
           [!!c.has_setup, c.has_setup ? 'Product added' : 'Add what they sell', 'setup', 'Add product'],
           [false, 'Start', 'run', ''],
         ].map(([done, txt, act, btn], i, arr) => {
@@ -750,7 +750,7 @@
         ${open ? '' : c.sessions.filter(x => x.doing).map(x => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(x.name)}</b> ${esc(x.doing)}</span></div>`).join('')}
         ${open ? `<div class="dsess">${c.sessions.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b>${x.proxy_name ? ` <span class="dmut">${esc(x.proxy_name)}</span>` : ''}</span><span class="dside">${esc(txt)}</span></div>`; }).join('') || '<div class="drow mut"><span>No browsers yet.</span></div>'}</div>` : ''}
         <div class="dacts">${ready ? `<button class="db pri" data-act="run" data-cid="${c.id}">${gl('play', 11)} Start</button>` : ''}
-          ${c.sessions.length ? `<button class="db" data-act="add" data-cid="${c.id}">${gl('plus', 11)} Add browsers</button>` : ''}
+          ${c.sessions.length ? `<button class="db" data-act="add" data-cid="${c.id}">${gl('plus', 11)} Add proxies</button>` : ''}
           <button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button></div>
       </div>`;
     }
@@ -771,11 +771,11 @@
     const base = mname.value.trim() || 'Browser';
     document.getElementById('mprev').textContent = `Named ${base} 1${n > 1 ? `, ${base} 2` : ''}${n > 2 ? ', …' : ''}`;
     mgo.disabled = !n || n > 100 || modalBusy;
-    mgo.textContent = modalBusy ? 'Adding…' : n > 100 ? 'Max 100' : n ? `Add ${plural(n, 'browser')}` : 'Add';
+    mgo.textContent = modalBusy ? 'Adding…' : n > 100 ? 'Max 100' : n ? `Add ${n} ${n === 1 ? 'proxy' : 'proxies'}` : 'Add';
   }
   function openAdd(c) {
     modalCid = c.id; modalBusy = false;
-    document.getElementById('mtitle').textContent = `Add browsers for ${c.name}`;
+    document.getElementById('mtitle').textContent = `Add proxies for ${c.name}`;
     document.getElementById('mdesc').textContent = `Paste proxies, one per line. Each proxy gets its own browser.`;
     mprox.value = ''; mname.value = c.name; merr.hidden = true;
     modal.hidden = false; countModal(); mprox.focus();
