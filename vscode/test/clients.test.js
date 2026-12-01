@@ -95,3 +95,23 @@ test("Claude's brief says how much of the to-do list is due", () => {
   const s = lib.todoLine([{ title: 'Update trackers', state: 'due' }, { title: 'Book calls', state: 'needs_how' }, { title: 'X', state: 'done' }]);
   assert.match(s, /1 due today \(Update trackers\), 1 waiting for a how-to/); assert.match(s, /todo_done/);
 });
+
+test('the to-do list runs once a day when VS Code is on, and only when something is due', () => {
+  const { Hub } = require('../extension.js');
+  const state = new Map(), sent = [], opened = [];
+  const fake = {
+    context: { globalState: { get: k => state.get(k), update: (k, v) => state.set(k, v) } },
+    fleet: { todos: [{ title: 'Book calls', state: 'needs_how' }] },
+    newChat() { return { send: t => sent.push(t) }; },
+    openPanel(chat, opts) { opened.push(opts); },
+  };
+  const run = d => Hub.prototype.maybeAutoRunTodos.call(fake, d);
+  const mon = new Date(2026, 10, 30, 9), monLater = new Date(2026, 10, 30, 17), tue = new Date(2026, 11, 1, 9);
+  assert.equal(run(mon), false, 'nothing due (everything waits for a how-to): no run');
+  fake.fleet.todos.push({ title: 'Update trackers', state: 'due' });
+  assert.equal(run(mon), true);
+  assert.equal(sent.length, 1); assert.match(sent[0], /Go through today's to-do list \(1 due\)/);
+  assert.deepEqual(opened, [{ focus: false }], 'opens beside, without taking focus');
+  assert.equal(run(monLater), false, 'a reload later the same day does not run it again');
+  assert.equal(run(tue), true, 'the next day it runs again');
+});

@@ -342,7 +342,7 @@ class Fleet {
     if (!this.state.up || this.state.signin) return;
     try {
       const r = await this.getJson(`/v1/activity?after=${Date.now() / 1000 - 7200}&limit=60`);
-      try { this.todos = await this.getJson('/v1/todos'); } catch { /* an older app: no to-do list */ }
+      try { this.todos = await this.getJson('/v1/todos'); this.hub.maybeAutoRunTodos?.(); } catch { /* an older app: no to-do list */ }
       const next = { working: r.working || [], events: (r.events || []).slice(0, 40), at: r.now };
       const same = this.activity && JSON.stringify([next.working, next.events]) === JSON.stringify([this.activity.working, this.activity.events]);
       this.activity = next;
@@ -550,11 +550,27 @@ class Hub {
     this.historyChanged();
     return b;
   }
-  openPanel(chat) {
+  // Every day, the first time VS Code is on and the app answers: if something on the to-do list is due, Claude goes through it in a
+  // tab of its own. Once a day (VS Code reloads a lot), only when something is due, never while you're mid-way through a list.
+  maybeAutoRunTodos(now = new Date()) {
+    if (cfg().get('autoRunTodos') === false || this.autoRunning) return false;
+    const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    if (this.context.globalState.get('kestrel.todosRanOn') === today) return false;
+    const due = (this.fleet.todos || []).filter(t => t.state === 'due');
+    if (!due.length) return false;
+    this.autoRunning = true;
+    this.context.globalState.update('kestrel.todosRanOn', today); // before starting: a second VS Code window won't start it again
+    const chat = this.newChat();
+    this.openPanel(chat, { focus: false });
+    chat.send(`Go through today's to-do list (${due.length} due). Do only the due ones, exactly as their how-to says, tick each off with a note, then tell me in a few lines what you did and anything that needs me.`);
+    this.autoRunning = false;
+    return true;
+  }
+  openPanel(chat, opts = {}) {
     // New sessions open as another tab next to the existing Kestrel tabs; only the first one opens beside the editor.
     const anchor = this.lastPanel || [...this.bindings].map(b => b.panel).filter(Boolean).pop();
     const column = anchor?.viewColumn ?? vscode.ViewColumn.Beside;
-    const panel = vscode.window.createWebviewPanel('kestrel.panel', 'Kestrel', { viewColumn: column, preserveFocus: false },
+    const panel = vscode.window.createWebviewPanel('kestrel.panel', 'Kestrel', { viewColumn: column, preserveFocus: opts.focus === false },
       { ...this.webviewOptions(), retainContextWhenHidden: true });
     return this.adoptPanel(panel, chat);
   }

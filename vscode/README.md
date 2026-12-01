@@ -23,6 +23,9 @@ Kestrel runs outreach for the agency's clients, and each client has its own brow
 - With one client chosen, `kestrel mcp` starts with `--client ID`: every tool refuses other clients' sessions, so one client's account is never used for another. The chat shows "Now working for …" where you switched.
 - With all clients, Claude calls `clients()` first, works client by client on each one's own sessions, and reports per client.
 
+## The to-do list
+Home shows Claude's to-do list (the team's recurring operations). Once a day, the first time VS Code is on, if anything is due Claude goes through it in a new Kestrel tab: it does only the due items, exactly as their how-to says, and ticks each off with a note. Items with no how-to wait. Turn it off with `kestrel.autoRunTodos`.
+
 ## Modes (Shift+Tab cycles)
 | Mode | What Claude can do |
 |---|---|

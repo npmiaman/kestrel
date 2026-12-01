@@ -2,7 +2,7 @@
   "name": "kestrel-vscode",
   "displayName": "Kestrel",
   "description": "Claude Code, wired to Kestrel: run Reddit browser profiles and whole outreach campaigns from a chat panel beside Claude Code. Claude finds the people, writes every message, and Kestrel sends within the account and team limits.",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "publisher": "kestrel",
   "license": "UNLICENSED",
   "engines": {
@@ -191,6 +191,11 @@
           "type": "boolean",
           "default": true,
           "description": "Start the Kestrel app (`kestrel app --no-window`) automatically whenever it isn't answering, so it's always running while Kestrel is open in VS Code."
+        },
+        "kestrel.autoRunTodos": {
+          "type": "boolean",
+          "default": true,
+          "description": "Once a day, the first time VS Code is on: if anything on the to-do list is due, Claude goes through it in a new Kestrel tab."
         }
       }
     }
