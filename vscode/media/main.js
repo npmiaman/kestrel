@@ -28,6 +28,7 @@
     warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.2"/>',
     ext: '<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>',
     chev: '<path d="M6 4l4 4-4 4"/>',
+    repeat: '<path d="M3 7a5 5 0 0 1 8.5-3.5L13 5M13 2.5V5h-2.5M13 9a5 5 0 0 1-8.5 3.5L3 11M3 13.5V11h2.5"/>',
   };
   const gl = (k, n = 13) => `<svg class="gl" viewBox="0 0 16 16" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[k]}</svg>`;
 
@@ -504,7 +505,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.7';
+  const UI_VERSION = '0.7.8';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -712,7 +713,8 @@
   viewBtn.onclick = () => setView(view === 'home' ? 'agent' : 'home');
   const stat = (label, value, sub, tone) => `<div class="dst${tone ? ' ' + tone : ''}"><div class="dsv">${esc(value)}</div><div class="dsl">${esc(label)}</div>${sub ? `<div class="dss">${esc(sub)}</div>` : ''}</div>`;
   const sessState = x => x.doing ? ['pulse', x.doing, ' now'] : x.open_here ? ['dot', 'Open', ' ok'] : x.in_use_by ? ['dot', `${x.in_use_by} is using it`, ''] : !x.proxy ? ['warn', 'No proxy', ' bad'] : ['dot', 'Closed', ' mut'];
-  let dashFlash = '', modalCid = null, modalBusy = false, todoAdding = false, todoAll = false;
+  let dashFlash = '', modalCid = null, modalBusy = false, todoAdding = false;
+  const todoOpen = new Set(), todoShut = new Set(); // groups you opened / closed (they start folded, except Today)
   // what the client needs next, in order: sessions, then its product, then the agent
   const clientStatus = c => !c.sessions.length ? ['No proxies', 'warn'] : !c.has_setup ? ['No product', 'warn']
     : c.working ? ['Running', 'live'] : c.open ? [`${c.open} open`, 'ok'] : ['Ready', 'ok'];
@@ -755,22 +757,30 @@
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>No client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
-    // Claude's to-do list: the team's recurring operations. Claude goes through the due ones; "Needs how-to" ones wait for instructions.
-    const todos = d.todos || [], due = todos.filter(t => t.state === 'due');
-    const TODO_TAG = { due: ['Due', 'warn'], done: ['Done', 'ok'], needs_how: ['Needs how-to', 'mut'], unscheduled: ['No schedule', 'mut'] };
+    // Claude's to-do list: the team's recurring operations, laid out like a to-do app. Today first; waiting / unscheduled / done fold away.
+    const todos = d.todos || [];
+    const by = st => todos.filter(t => t.state === st);
+    const due = by('due'), done = by('done'), waiting = by('needs_how'), later = by('unscheduled');
     const EVERY = { daily: 'Daily', weekly: 'Weekly', once: 'Once' };
-    h += `<div class="dh"><span>To-do · Claude does these</span><span class="sp"></span><button class="dl" data-act="todoAdd">${gl('plus', 12)} Add</button></div><div class="dcard dtodo">`;
-    if (due.length) h += `<div class="dtodohead"><span>${esc(plural(due.length, 'thing'))} due today</span><button class="db pri sm" data-act="todoRun">${gl('play', 10)} Do today's list</button></div>`;
-    // due ones first; the rest folds away after a few so a long list doesn't push everything else down
-    const order = { due: 0, done: 1, unscheduled: 2, needs_how: 3 }, sorted = [...todos].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
-    const shownT = todoAll ? sorted : sorted.slice(0, Math.max(5, due.length));
-    h += shownT.map(t => { const [tag, tone] = TODO_TAG[t.state] || ['', '']; const done = t.state === 'done';
-      return `<div class="dtd${done ? ' isdone' : ''}" data-todo="${t.id}"><button class="dtick" data-act="todoTick" data-tid="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}" title="${done ? 'Mark not done' : 'Mark done'}"${t.state === 'needs_how' ? ' disabled' : ''}>${done ? gl('check', 11) : ''}</button>
-        <span class="dtt">${esc(t.title)}${t.client ? ` <span class="dmut">${esc(t.client)}</span>` : ''}${done && t.done_note ? `<span class="dtn">${esc(t.done_note)}</span>` : ''}</span>
-        ${t.every ? `<span class="dside">${esc(EVERY[t.every] || '')}</span>` : ''}<span class="dpill ${tone}">${esc(tag)}</span></div>`; }).join('')
-      || '<div class="drow mut"><span>Nothing on the list yet.</span></div>';
-    if (sorted.length > shownT.length || todoAll && sorted.length > 5) h += `<button class="dl dmore" data-act="todoMore">${todoAll ? 'Show less' : `Show all ${sorted.length}`}</button>`;
-    if (todoAdding) h += `<div class="dtadd"><input id="todoNew" placeholder="What needs doing?" maxlength="200"><button class="db pri sm" data-act="todoSave">Add</button></div>`;
+    const meta = t => [t.every ? `${gl('repeat', 10)}${esc(EVERY[t.every] || '')}` : '', t.client ? esc(t.client) : '',
+      t.state === 'done' && t.done_note ? esc(t.done_note) : '', t.state === 'needs_how' ? 'Needs how-to' : ''].filter(Boolean).join('<span class="tdot">·</span>');
+    const item = t => { const isDone = t.state === 'done', locked = t.state === 'needs_how', m = meta(t);
+      return `<div class="ti${isDone ? ' done' : ''}${locked ? ' locked' : ''}" data-todo="${t.id}">
+        <button class="tc" data-act="todoTick" data-tid="${t.id}" aria-label="${isDone ? `Mark "${esc(t.title)}" not done` : `Mark "${esc(t.title)}" done`}"${locked ? ' disabled title="Waiting for a how-to"' : ''}>${gl('check', 10)}</button>
+        <div class="tb"><div class="tt">${esc(t.title)}</div>${m ? `<div class="tm">${m}</div>` : ''}</div></div>`; };
+    const group = (key, label, list, openByDefault) => {
+      if (!list.length) return '';
+      const open = todoOpen.has(key) ? true : todoShut.has(key) ? false : openByDefault;
+      return `<button class="tg" data-act="todoGroup" data-g="${key}" aria-expanded="${open}"><span class="tgc${open ? ' open' : ''}">${gl('chev', 10)}</span>${esc(label)}<span class="tgn">${list.length}</span></button>`
+        + (open ? list.map(item).join('') : '');
+    };
+    const scheduled = due.length + done.length;
+    h += `<div class="dh"><span>To-do</span><span class="dsub">Claude does these</span><span class="sp"></span>${due.length ? `<button class="db pri sm" data-act="todoRun">${gl('play', 10)} Do today's list</button>` : ''}</div><div class="tl">`;
+    if (scheduled) h += `<div class="tprog"><div class="tbar"><i style="width:${Math.round(done.length / scheduled * 100)}%"></i></div><span>${done.length} of ${scheduled} done today</span></div>`;
+    h += due.length ? due.map(item).join('') : todos.length ? `<div class="tempty">${gl('check', 12)} ${scheduled ? 'All done for today' : 'Nothing due today'}</div>` : '<div class="tempty">Nothing on the list yet.</div>';
+    h += group('waiting', 'Waiting for how-to', waiting, false) + group('later', 'No schedule', later, false) + group('done', 'Done', done, false);
+    h += todoAdding ? `<div class="tnew"><span class="tc ghost"></span><input id="todoNew" placeholder="What needs doing?" maxlength="200" aria-label="New to-do"><button class="db pri sm" data-act="todoSave">Add</button></div>`
+      : `<button class="tadd" data-act="todoAdd">${gl('plus', 12)} Add a to-do</button>`;
     h += '</div>';
     h += '<div class="dh"><span>Right now</span></div>';
     const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
@@ -832,7 +842,7 @@
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
-    else if (act === 'todoMore') { todoAll = !todoAll; renderDash(); }
+    else if (act === 'todoGroup') { const g = b.dataset.g; if (b.getAttribute('aria-expanded') === 'true') { todoOpen.delete(g); todoShut.add(g); } else { todoShut.delete(g); todoOpen.add(g); } renderDash(); }
     else if (act === 'todoAdd') { todoAdding = true; renderDash(); const i = document.getElementById('todoNew'); if (i) i.focus(); }
     else if (act === 'todoSave') { const i = document.getElementById('todoNew'); const title = i ? i.value.trim() : ''; if (title) { vscode.postMessage({ type: 'todo', op: 'add', title }); todoAdding = false; } }
     else if (act === 'todoTick') {
