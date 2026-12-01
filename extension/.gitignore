@@ -7,3 +7,5 @@ public/ocr
 # separate repo (npmiaman/loft) and a local backup
 loft/
 loft-pre-merge-backup/
+!public/icon/
+!public/icon/*.png
