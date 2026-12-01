@@ -44,7 +44,7 @@ import { nextGapMs } from '../lib/governor';
 }
 
 // HUD text can contain a hostile post title; only our own bare <b> tags may survive as markup
-assert.equal(safeHud('🕊 Reading <b>Hello</b>…'), '🕊 Reading <b>Hello</b>…');
+assert.equal(safeHud('Reading <b>Hello</b>…'), 'Reading <b>Hello</b>…');
 assert.equal(safeHud('<b><img src=x onerror=alert(1)></b>'), '<b>&lt;img src=x onerror=alert(1)&gt;</b>');
 assert.equal(safeHud('<script>alert("x")</script> & <b onclick="x">y</b>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b onclick=&quot;x&quot;&gt;y</b>');
 assert.ok(!/<(?!\/?b>)/i.test(safeHud('<a href=javascript:1>x</a><svg onload=1><iframe>')), 'no tag other than <b> can come through');

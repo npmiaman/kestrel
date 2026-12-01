@@ -7,6 +7,10 @@ import { send } from '../ui';
 import { KeyField, NumField } from './SettingsTab';
 
 /** Step-by-step first run on Home: AI key, product, subreddits, safety limits + Reddit username. */
+const Check = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+);
+
 export default function FirstRun({ goto }: { goto: (t: string) => void }) {
   const [s, setS] = useStore('settings', DEFAULT_SETTINGS);
   const [product] = useStore('product', null);
@@ -33,7 +37,7 @@ export default function FirstRun({ goto }: { goto: (t: string) => void }) {
         {steps.map((st, i) => (
           <li key={st.id} className={st.id === current ? 'now' : st.done ? 'done' : ''} aria-current={st.id === current ? 'step' : undefined}>
             <div className="row">
-              <span className="num" aria-hidden="true">{st.done ? '✓' : i + 1}</span>
+              <span className="num" aria-hidden="true">{st.done ? <Check /> : i + 1}</span>
               <b className="grow">{st.label}</b>
               {st.done && st.id !== current && <span className="mut small">Done</span>}
             </div>
@@ -59,7 +63,7 @@ export default function FirstRun({ goto }: { goto: (t: string) => void }) {
               <div className="mt-8">
                 <div className="small mb-8">
                   {me === null && <span className="mut">Checking your Reddit login…</span>}
-                  {me && <span className="ok"><b>Reddit: logged in as u/{me} ✓</b></span>}
+                  {me && <span className="ok"><b>Reddit: logged in as u/{me} <Check /></b></span>}
                   {me === '' && <span className="err">Couldn't see a Reddit login. Log in to reddit.com in this browser, then reopen the panel.</span>}
                 </div>
                 {me && s.myUsername.toLowerCase() !== me.toLowerCase() && (

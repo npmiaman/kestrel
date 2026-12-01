@@ -259,7 +259,7 @@ async function considerReply(product: Product, s: Settings, post: PostData, comm
 async function visitSubreddit(product: Product, s: Settings, sub: Subreddit, focus: 'leads' | 'comments' = 'leads') {
   await upd({ phase: 'browsing', subreddit: sub.name });
   store.log('info', `Browsing r/${sub.name}`);
-  await hud(`🕊 Browsing <b>r/${sub.name}</b>`);
+  await hud(`Browsing <b>r/${sub.name}</b>`);
   await clickNav(`/r/${sub.name}`, `https://www.reddit.com/r/${sub.name}/`);
   const subs = await store.get('subreddits');
   await store.set('subreddits', subs.map((x) => (x.name === sub.name ? { ...x, lastVisited: Date.now() } : x)));
@@ -273,7 +273,7 @@ async function visitSubreddit(product: Product, s: Settings, sub: Subreddit, foc
   }
 
   await upd({ phase: 'scoring' });
-  await hud(`🕊 Reading people in <b>r/${sub.name}</b>…`);
+  await hud(`Reading people in <b>r/${sub.name}</b>…`);
   const results = await ingest(
     product,
     s,
@@ -301,7 +301,7 @@ async function visitSubreddit(product: Product, s: Settings, sub: Subreddit, foc
   for (const { p, r, wander: onlyRead } of queue) {
     check();
     await upd({ phase: onlyRead ? 'reading (just curious)' : 'reading post' });
-    await hud(`🕊 Reading <b>${p.title.slice(0, 40)}…</b>`);
+    await hud(`Reading <b>${p.title.slice(0, 40)}…</b>`);
     await clickNav(p.permalink, 'https://www.reddit.com' + p.permalink);
     const rp = await cmd<{ post: PostData | null; comments: CommentData[]; meta?: ReadMeta }>({ cmd: 'readPost', deep: s.readerComments || focus === 'comments', me: s.myUsername }, 360_000);
     const post = rp.post ?? p;
@@ -356,7 +356,7 @@ async function sendDm(lead: Lead): Promise<void> {
   }
   await upd({ phase: 'messaging', subreddit: '' });
   store.log('info', `DMing u/${lead.username}`);
-  await hud(`🕊 Messaging <b>u/${lead.username}</b>`);
+  await hud(`Messaging <b>u/${lead.username}</b>`);
   await navigate(`https://www.reddit.com/user/${encodeURIComponent(lead.username)}/`);
   let res = await cmd<DmResult>({ cmd: 'dm', text: lead.message }, 240_000);
   if (!res.ok && res.code === 'no-chat-button') {
@@ -463,7 +463,7 @@ async function runSession(mode: RunMode) {
       const anyLeft = (await listLeads()).some((l) => l.status === 'ready' || l.status === 'queued');
       if (!anyLeft) break;
       await upd({ phase: 'waiting' });
-      await hud('🕊 Waiting before the next DM…');
+      await hud('Waiting before the next DM…');
       await wait(g.ok ? 5_000 : Math.min(g.waitMs ?? 20_000, 120_000));
     }
     return;
@@ -561,7 +561,7 @@ export async function postOpportunity(id: string) {
     if (!o) throw new Error('Opportunity not found');
     store.log('info', `Posting comment in r/${o.subreddit}`);
     await navigate(o.postUrl);
-    await hud(`🕊 Commenting in <b>r/${o.subreddit}</b>`);
+    await hud(`Commenting in <b>r/${o.subreddit}</b>`);
     const r = await cmd<{ ok: boolean; error?: string }>({ cmd: 'postComment', text: o.draft }, 180_000);
     await store.set('opportunities', (await store.get('opportunities')).map((x) => (x.id === id ? { ...x, status: r.ok ? 'posted' : 'failed' } : x)));
     if (!r.ok) throw new Error(r.error ?? 'Comment failed');

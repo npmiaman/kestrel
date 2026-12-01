@@ -2,6 +2,22 @@
   const vscode = acquireVsCodeApi();
   const $ = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
+  const GL = {
+    file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
+    folder: '<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>',
+    snippet: '<path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/>',
+    briefcase: '<rect x="2" y="5" width="12" height="8" rx="1"/><path d="M5.5 5V3.5h5V5M2 8.5h12"/>',
+    spark: '<path d="M8 2v12M2.8 5l10.4 6M2.8 11l10.4-6"/>',
+    dot: '<circle cx="8" cy="8" r="3" fill="currentColor" stroke="none"/>',
+    globe: '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c-2 2-2 9 0 11M8 2.5c2 2 2 9 0 11"/>',
+    check: '<path d="M3.5 8.5l3 3 6-7"/>',
+    up: '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>',
+    stop: '<rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor" stroke="none"/>',
+    x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+    caret: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
+  };
+  const gl = (k, n = 13) => `<svg class="gl" viewBox="0 0 16 16" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[k]}</svg>`;
 
 
   const BASE = document.currentScript.src;
@@ -34,7 +50,7 @@
         <button class="model" id="client" title="Which client this chat works for" hidden></button>
         <button class="model" id="model" title="Switch model"></button><span class="sp"></span>
         <button class="mode" id="send"><span class="mi"></span><span class="ml"></span></button>
-        <button class="go" id="go" title="Send">↑</button></div></div>
+        <button class="go" id="go" title="Send">${gl('up', 14)}</button></div></div>
     <div id="modeMenu" hidden></div>
     <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>`;
   const log = document.getElementById('log'), input = document.getElementById('in'), go = document.getElementById('go');
@@ -203,7 +219,6 @@
     e.querySelectorAll('button').forEach((b, i) => b.onclick = () => { input.value = sug[i]; input.focus(); });
   }
   // Claude Code-style spinner: cycling glyph, rotating verb, elapsed time for the whole turn.
-  const GLYPHS = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
   const VERBS = ['Thinking', 'Cogitating', 'Combobulating', 'Pondering', 'Ruminating', 'Percolating', 'Noodling', 'Mulling',
     'Brewing', 'Conjuring', 'Musing', 'Wrangling', 'Schlepping', 'Discombobulating', 'Contemplating', 'Deliberating',
     'Simmering', 'Marinating', 'Puzzling', 'Spelunking', 'Cooing', 'Pecking', 'Fluttering', 'Homing', 'Flapping', 'Strutting'];
@@ -223,10 +238,9 @@
     clearInterval(spinTimer); clearInterval(verbTimer); spinTimer = verbTimer = null;
     working?.remove(); working = null;
     if (!on) return;
-    working = $('<div class="working tline"><span class="g">✻</span><span class="v"></span><span class="t"></span></div>');
+    working = $(`<div class="working tline"><span class="g spin">${gl('spark')}</span><span class="v"></span><span class="t"></span></div>`);
     add(working);
-    let i = 0;
-    spinTimer = setInterval(() => { if (working) working.querySelector('.g').textContent = GLYPHS[i++ % GLYPHS.length]; paintSpinner(); }, 120);
+    spinTimer = setInterval(paintSpinner, 500);
     verbTimer = setInterval(() => { pickVerb(); paintSpinner(); }, 3500);
     paintSpinner();
   }
@@ -257,13 +271,13 @@
     history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); },
     reset() { setWorking(false); turn = null; grp = null; openOpts = null; log.innerHTML = ''; cards = {}; cur = null; showEmpty(); },
     state(m) {
-      running = m.running; go.textContent = running ? '■' : '↑'; go.classList.toggle('stop', running); go.title = running ? 'Stop' : 'Send'; if (running) mascot('working');
+      running = m.running; go.innerHTML = gl(running ? 'stop' : 'up', 14); go.classList.toggle('stop', running); go.title = running ? 'Stop' : 'Send'; if (running) mascot('working');
       stale.hidden = m.v === UI_VERSION;
       ui = { mode: MODE_INFO[m.mode] ? m.mode : (m.allowSend ? 'sends' : 'drafts'), model: m.model || '' }; renderMode();
       if (!running) setWorking(false);
     },
     user(m) { settleOptions(m.text); clearEmpty(); endBot(); stick = true; if (document.getElementById('ctitle').classList.contains('untitled')) setTitle((m.text || '').replace(/\s+/g, ' ').slice(0, 80));
-      const chips = (m.attachments || []).map(a => `<span class="att">${a.kind === 'file' ? '📄' : a.kind === 'folder' ? '📁' : '✂️'} ${esc(a.label)}</span>`).join('') + (m.web ? '<span class="att">🌐 web</span>' : '');
+      const chips = (m.attachments || []).map(a => `<span class="att">${gl(a.kind === 'file' ? 'file' : a.kind === 'folder' ? 'folder' : 'snippet')} ${esc(a.label)}</span>`).join('') + (m.web ? `<span class="att">${gl('globe')} web</span>` : '');
       setWorking(false); grp = null;
       turn = $('<div class="turn"></div>'); log.appendChild(turn);
       add($(`<div class="uhead"><div class="msg user">${esc(m.text)}${chips ? `<div class="uatts">${chips}</div>` : ''}</div></div>`)); turnStart = Date.now(); verb = 'Thinking'; turnTokens = 0; thinkingNow = false; setWorking(true); },
@@ -294,7 +308,7 @@
     },
     thinkStart() {
       endBot(); thinkingNow = true; verb = 'Thinking'; paintSpinner();
-      curThink = inGroup($('<details class="thought tline" open><summary><span class="tg">✻</span><span class="tl">Thinking…</span></summary><div class="tb"></div></details>'));
+      curThink = inGroup($(`<details class="thought tline" open><summary><span class="tg">${gl('spark', 12)}</span><span class="tl">Thinking…</span></summary><div class="tb"></div></details>`));
       curThink._raw = '';
     },
     thinkDelta(m) {
@@ -303,7 +317,7 @@
       if (nearBottom()) scroll();
     },
     thought(m) {
-      const el = curThink || inGroup($('<details class="thought tline"><summary><span class="tg">✻</span><span class="tl"></span></summary><div class="tb"></div></details>'));
+      const el = curThink || inGroup($(`<details class="thought tline"><summary><span class="tg">${gl('spark', 12)}</span><span class="tl"></span></summary><div class="tb"></div></details>`));
       const txt = (m.text || el._raw || '').trim();
       el.querySelector('.tb').textContent = txt;
       if (!txt) el.classList.add('empty-thought');
@@ -341,7 +355,7 @@
     },
     result(m) { if (m.error) { lastFailed = true; mascot('tired', 4000); } if (m.error) add($(`<div class="msg err">${esc(m.error)}</div>`)); },
     error(m) { lastFailed = true; mascot('tired', 4000); setWorking(false); add($(`<div class="msg err">${esc(m.text)}</div>`)); },
-    done(m) { setWorking(false); endBot(); closeGroup(); if (m.ms) add($(`<div class="worked">✻ ${PAST[Math.floor(Math.random() * PAST.length)]} for ${fmtDur(m.ms)}${m.tokens ? ` · ↓ ${fmtTok(m.tokens)} tokens` : ''}${m.thinking ? ` (${fmtTok(m.thinking)} thinking)` : ''}</div>`)); if (!lastFailed) mascot('done', 3500); lastFailed = false; },
+    done(m) { setWorking(false); endBot(); closeGroup(); if (m.ms) add($(`<div class="worked">${gl('spark', 12)} ${PAST[Math.floor(Math.random() * PAST.length)]} for ${fmtDur(m.ms)}${m.tokens ? ` · ↓ ${fmtTok(m.tokens)} tokens` : ''}${m.thinking ? ` (${fmtTok(m.thinking)} thinking)` : ''}</div>`)); if (!lastFailed) mascot('done', 3500); lastFailed = false; },
   };
   window.addEventListener('message', e => handlers[e.data.type]?.(e.data));
 
@@ -375,9 +389,9 @@
     const q = histQ.value.trim().toLowerCase();
     const items = histItems.filter(i => !q || i.title.toLowerCase().includes(q));
     histList.innerHTML = items.length ? items.map(i => `<div class="hi${i.id === chatId ? ' cur' : ''}" data-id="${i.id}">
-        <span class="hd">${i.running ? '<span class="hr">✻</span>' : i.open ? '<span class="ho">●</span>' : ''}</span>
+        <span class="hd">${i.running ? `<span class="hr spin">${gl('spark', 11)}</span>` : i.open ? `<span class="ho">${gl('dot', 9)}</span>` : ''}</span>
         <span class="ht">${esc(i.title)}</span><span class="ha">${ago(i.updated)}</span>
-        <button class="hx" data-del="${i.id}" title="Delete chat">×</button></div>`).join('')
+        <button class="hx" data-del="${i.id}" title="Delete chat" aria-label="Delete chat">${gl('x', 11)}</button></div>`).join('')
       : `<div class="hempty">${histItems.length ? 'No matches' : 'No chats yet'}</div>`;
   }
   function openHist() { histPanel.hidden = false; histQ.value = ''; renderHist(); histQ.focus(); }
@@ -425,7 +439,7 @@
     btn.querySelector('.mi').innerHTML = svg(ui.mode, 14);
     btn.querySelector('.ml').textContent = MODE_INFO[ui.mode][0];
     btn.title = MODE_INFO[ui.mode][1] + ' (⇧Tab to switch)';
-    document.getElementById('model').innerHTML = `${esc(ui.model ? prettyModel(ui.model) : liveModel ? prettyModel(liveModel) : 'Default model')} <span class="car">▾</span>`;
+    document.getElementById('model').innerHTML = `${esc(ui.model ? prettyModel(ui.model) : liveModel ? prettyModel(liveModel) : 'Default model')} <span class="car">${gl('caret', 11)}</span>`;
     if (!menu.hidden) renderMenu();
   }
   function renderMenu() {
@@ -467,17 +481,17 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.7';
+  const UI_VERSION = '0.6.8';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
   // --- composer toolbar: + menu, / commands, model picker -------------------------------------------------------------
   let attachments = [];
   const { atToken, hasWeb, withWeb, takeWeb, removeToken } = window.KestrelCompose;
-  const attIcon = k => (k === 'file' ? '📄' : k === 'folder' ? '📁' : '✂️');
+  const attIcon = k => gl(k === 'file' ? 'file' : k === 'folder' ? 'folder' : 'snippet');
   const atts = document.getElementById('atts');
   function renderAtts() { // attachments only: web browsing is the inline @browser: token in the text box
-    atts.innerHTML = attachments.map((a, i) => `<span class="att">${attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove">×</button></span>`).join('');
+    atts.innerHTML = attachments.map((a, i) => `<span class="att">${attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
     atts.hidden = !atts.innerHTML;
   }
   atts.onclick = e => { const r = e.target.closest('[data-rm]'); if (!r) return; attachments.splice(+r.dataset.rm, 1); renderAtts(); input.focus(); };
@@ -583,7 +597,7 @@
   const clientBtn = document.getElementById('client');
   function renderClient() {
     clientBtn.hidden = !clientsList.length && !chatClient;
-    clientBtn.textContent = chatClient ? `💼 ${chatClient.name}` : '💼 All clients';
+    clientBtn.innerHTML = `${gl('briefcase', 12)}<span class="cn">${esc(chatClient ? chatClient.name : 'All clients')}</span>`;
     clientBtn.classList.toggle('on', !!chatClient);
     clientBtn.title = chatClient ? `This chat works for ${chatClient.name} only. Click to change.` : 'This chat can work for any client. Click to pick one.';
   }
@@ -614,7 +628,7 @@
   handlers.clients = m => { clientsList = m.clients || []; renderClient(); };
   handlers.client = m => { chatClient = m.client || null; renderClient(); };
   handlers.clientError = m => add($(`<div class="msg err">${esc(m.text)}</div>`));
-  handlers.clientNote = m => { closeGroup(); add($(`<div class="worked" data-client-note>💼 ${esc(m.text)}</div>`)); };
+  handlers.clientNote = m => { closeGroup(); add($(`<div class="worked" data-client-note>${gl('briefcase', 12)} ${esc(m.text)}</div>`)); };
 
   // slash commands: actions run at once; prompts drop a starter into the box
   const COMMANDS = [
@@ -641,8 +655,8 @@
     slashList = rows;
     if (!slashList.length) return closePops();
     slashIdx = Math.min(slashIdx, slashList.length - 1);
-    openPop(slashMenu, `<div class="ph">${title}</div>` + slashList.map(([n, d, f, label], i) => `<div class="pi${i === slashIdx ? ' hot' : ''}" data-cmd="${esc(n)}">
-      <span class="sn">${esc(label || '/' + n)}</span><span class="sd">${esc(d)}</span>${typeof f === 'string' ? '<span class="pk">prompt</span>' : ''}</div>`).join(''));
+    openPop(slashMenu, `<div class="ph">${title}</div>` + slashList.map(([n, d, f, label, on], i) => `<div class="pi${i === slashIdx ? ' hot' : ''}${on ? ' sel' : ''}" data-cmd="${esc(n)}">
+      <span class="sn">${esc(label || '/' + n)}</span><span class="sd">${esc(d)}</span>${typeof f === 'string' ? '<span class="pk">prompt</span>' : ''}${on ? gl('check', 14) : ''}</div>`).join(''));
     slashMenu.querySelector('.hot')?.scrollIntoView({ block: 'nearest' });
   }
   function renderSlash(q) {
@@ -662,7 +676,7 @@
     const cur = chatClient ? chatClient.id : null, t = q.trim();
     const hits = clientsList.length ? clientMatches(q) : [];
     const rows = hits.map(c => [`client:${c.id ?? 'all'}`,
-      (c.id === cur ? '✓ ' : '') + (c.id ? 'Only its own browser sessions' : 'Any client, one at a time'), () => pickClient(c.id), `/client ${c.name}`]);
+      c.id ? 'Only its own browser sessions' : 'Any client, one at a time', () => pickClient(c.id), `/client ${c.name}`, c.id === cur]);
     rows.push(t && !hits.length ? createRow(t) : newRow()); // nothing matches what they typed: offer to make it
     showSlash(clientsList.length ? 'Client · this chat works for' : 'Client · no clients yet', rows);
   }

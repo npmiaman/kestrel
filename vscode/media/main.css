@@ -110,7 +110,7 @@ kbd{font-family:inherit;font-size:10.5px;line-height:1;border:1px solid var(--vs
 .bar .ib{width:28px;height:28px}
 button.model{border:0;color:var(--vscode-foreground);cursor:pointer;font-size:11.5px;padding:4px 10px}
 button.model:hover{opacity:1;background:rgba(255,255,255,.12)}
-button.model.on{opacity:1;color:var(--accent);background:var(--accent-dim,rgba(25,195,125,.14))}#client{max-width:46%;overflow:hidden;text-overflow:ellipsis}
+button.model.on{opacity:1;color:var(--accent);background:var(--accent-dim,rgba(25,195,125,.14))}#client .cn{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model .car{opacity:.5;font-size:9px;margin-left:2px}
 #atts{display:flex;flex-wrap:wrap;gap:6px}#atts[hidden]{display:none}
 .att{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:3px 4px 3px 8px;border-radius:6px;background:rgba(255,255,255,.07);border:1px solid var(--vscode-panel-border)}
@@ -284,3 +284,9 @@ header .sp{flex:0}
 .at-i{padding:7px 10px;gap:12px}
 .at-i .an{flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-i .ad{flex:1;text-align:right;opacity:.45;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl}
+
+/* SVG icons (never emoji): sit on the text baseline; the spinner turns */
+svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin-right:2px}
+.spin svg.gl{animation:kspin 1.4s linear infinite}@keyframes kspin{to{transform:rotate(360deg)}}
+#client{display:inline-flex;align-items:center;gap:5px}
+.go{display:grid;place-items:center}.hx svg.gl,.att button svg.gl{vertical-align:middle}

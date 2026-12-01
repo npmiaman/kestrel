@@ -52,7 +52,7 @@ def test_typing_narrows_the_list_and_enter_picks(panel):
     assert rows(panel) == ["/client Beta Co", "+ New client"]
     panel.keyboard.press("Enter")
     assert sent(panel, "setClient") == [{"type": "setClient", "id": 2}]
-    assert panel.inner_text("#client") == "💼 Beta Co" and panel.input_value("#in") == ""
+    assert panel.inner_text("#client").strip() == "Beta Co" and panel.locator("#client svg").count() == 1 and panel.input_value("#in") == ""
     assert not sent(panel, "send"), "a /client command is never sent to Claude"
 
 
@@ -71,7 +71,7 @@ def test_all_clients_goes_back_to_working_across_them(panel):
     assert rows(panel) == ["/client All clients", "+ New client"]
     panel.keyboard.press("Enter")
     assert sent(panel, "setClient")[-1] == {"type": "setClient", "id": None}
-    assert panel.inner_text("#client") == "💼 All clients"
+    assert panel.inner_text("#client").strip() == "All clients"
 
 
 def test_the_switch_shows_in_the_chat(panel):

@@ -58,12 +58,12 @@ export async function publishItem(io: Io, item: WarmupItem): Promise<{ ok: boole
   if (item.kind === 'comment') {
     if (!item.postUrl) return { ok: false, error: 'No thread URL on this comment.' };
     await io.navigate(item.postUrl);
-    await io.hud(`🕊 Commenting in <b>r/${item.subreddit}</b>`);
+    await io.hud(`Commenting in <b>r/${item.subreddit}</b>`);
     const r = await io.cmd<{ ok: boolean; error?: string }>({ cmd: 'postComment', text: item.body }, 180_000);
     return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'Comment failed' };
   }
   await io.navigate(`https://www.reddit.com/r/${encodeURIComponent(item.subreddit)}/submit/?type=TEXT`);
-  await io.hud(`🕊 Posting in <b>r/${item.subreddit}</b>`);
+  await io.hud(`Posting in <b>r/${item.subreddit}</b>`);
   const r = await io.cmd<{ ok: boolean; code?: string; error?: string; errors?: string[] }>(
     { cmd: 'submitPost', title: item.title ?? '', body: item.body },
     240_000,
@@ -135,7 +135,7 @@ async function visit(io: Io, run: Run, sub: SubTarget) {
   const can = (a: SubTarget['actions'][number]) => sub.actions.includes(a);
   await io.upd({ phase: 'warm-up', subreddit: sub.name });
   store.log('info', `Warm-up: r/${sub.name} (${sub.actions.join(', ')})`);
-  await io.hud(`🕊 Warming up in <b>r/${sub.name}</b>`);
+  await io.hud(`Warming up in <b>r/${sub.name}</b>`);
   await io.clickNav(`/r/${sub.name}`, `https://www.reddit.com/r/${sub.name}/`);
 
   // join
@@ -187,7 +187,7 @@ async function visit(io: Io, run: Run, sub: SubTarget) {
     const p = posts.find((x) => x.id === id);
     if (!p) continue;
     await io.upd({ phase: 'warm-up: reading' });
-    await io.hud(`🕊 Reading <b>${p.title.slice(0, 40)}…</b>`);
+    await io.hud(`Reading <b>${p.title.slice(0, 40)}…</b>`);
     await io.clickNav(p.permalink, 'https://www.reddit.com' + p.permalink);
     const rp = await io.cmd<{ post: PostData | null; comments: { text: string; permalink: string; score: number }[] }>({ cmd: 'readPost' }, 240_000);
     const post = rp.post ?? p;

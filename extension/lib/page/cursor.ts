@@ -26,6 +26,7 @@ const CSS = `
 .rip{position:fixed;z-index:2147483646;pointer-events:none;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--p-pink);animation:rip .55s ease-out forwards}
 @keyframes rip{from{transform:scale(.4);opacity:.9}to{transform:scale(2.6);opacity:0}}
 .hud{position:fixed;top:72px;left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));z-index:2147483647;display:none;align-items:center;gap:10px;background:var(--p-navy);color:var(--p-white);font:500 13px/1.2 system-ui,sans-serif;padding:6px 6px 6px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.3);pointer-events:auto}
+.hud .i{flex-shrink:0;margin-right:-4px}
 .hud .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hud b{color:var(--p-pink-l)}
 .hud .k{opacity:.75;font-size:11px;white-space:nowrap}
@@ -106,7 +107,7 @@ export class GhostCursor {
     this.root.innerHTML = `
       <style>${CSS}</style>
       <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2 L2 21 L7.2 16.4 L10.6 24 L14 22.5 L10.7 15 L18 15 Z" fill="var(--p-navy)" stroke="var(--p-white)" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="chip">Kestrel</span></div>
-      <div class="hud" role="status" aria-live="polite"><span class="t"></span><span class="k">Esc to stop</span><button type="button" aria-label="Stop Kestrel">Stop</button></div>`;
+      <div class="hud" role="status" aria-live="polite"><svg class="i" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/></svg><span class="t"></span><span class="k">Esc to stop</span><button type="button" aria-label="Stop Kestrel">Stop</button></div>`;
     this.cur = this.root.querySelector('.cur') as HTMLElement;
     this.hudEl = this.root.querySelector('.hud') as HTMLElement;
     this.hudText = this.root.querySelector('.t') as HTMLElement;
