@@ -31,11 +31,12 @@
       <div class="bar">
         <button class="ib" id="plus" title="Attach files, add context, browse the web">${PLUS_SVG}</button>
         <button class="ib" id="slash" title="Commands (type /)">${SLASH_SVG}</button>
+        <button class="model" id="client" title="Which client this chat works for" hidden></button>
         <button class="model" id="model" title="Switch model"></button><span class="sp"></span>
         <button class="mode" id="send"><span class="mi"></span><span class="ml"></span></button>
         <button class="go" id="go" title="Send">↑</button></div></div>
     <div id="modeMenu" hidden></div>
-    <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div></footer>`;
+    <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>`;
   const log = document.getElementById('log'), input = document.getElementById('in'), go = document.getElementById('go');
   let lastFailed = false, running = false, cur = null, working = null, cards = {}, hidden = {};
 
@@ -466,7 +467,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.4';
+  const UI_VERSION = '0.6.6';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -483,8 +484,8 @@
   handlers.attach = m => { for (const it of m.items) if (!attachments.some(a => a.label === it.label && a.path === it.path)) attachments.push(it); renderAtts(); input.focus(); };
   const toggleWeb = () => { input.value = withWeb(input.value, !hasWeb(input.value)); input.focus(); input.setSelectionRange(input.value.length, input.value.length); grow(); };
 
-  const pops = ['plusMenu', 'slashMenu', 'modelMenu', 'atMenu'].map(id => document.getElementById(id));
-  const [plusMenu, slashMenu, modelMenu, atMenu] = pops;
+  const pops = ['plusMenu', 'slashMenu', 'modelMenu', 'atMenu', 'clientMenu'].map(id => document.getElementById(id));
+  const [plusMenu, slashMenu, modelMenu, atMenu, clientMenu] = pops;
   const closePops = () => pops.forEach(p => { p.hidden = true; });
   function openPop(p, html) { closePops(); closeMenu(); p.innerHTML = html; p.hidden = false; }
   pops.forEach(p => { p.onclick = e => e.stopPropagation(); });
@@ -576,11 +577,50 @@
     vscode.postMessage({ type: 'setModel', model: ui.model });
   });
 
+  // clients: which of the agency's clients this chat works for. One client locks the Kestrel tools to its sessions (the server
+  // enforces it); "All clients" lets Claude work for any of them, one at a time. Applies from the next message.
+  let clientsList = [], chatClient = null;
+  const clientBtn = document.getElementById('client');
+  function renderClient() {
+    clientBtn.hidden = !clientsList.length && !chatClient;
+    clientBtn.textContent = chatClient ? `💼 ${chatClient.name}` : '💼 All clients';
+    clientBtn.classList.toggle('on', !!chatClient);
+    clientBtn.title = chatClient ? `This chat works for ${chatClient.name} only. Click to change.` : 'This chat can work for any client. Click to pick one.';
+  }
+  function openClientMenu() {
+    const row = (id, name, d) => `<div class="pi${(chatClient ? chatClient.id : null) === id ? ' sel' : ''}" data-client="${id ?? ''}">
+      <span class="pm"><b>${esc(name)}</b>${d ? `<small>${esc(d)}</small>` : ''}</span>${(chatClient ? chatClient.id : null) === id ? svg('check', 15) : ''}</div>`;
+    openPop(clientMenu, `<div class="ph">Client</div>` + row(null, 'All clients', 'Work for any client, one at a time')
+      + clientsList.map(c => row(c.id, c.name, 'Only its own browser sessions')).join('') + `<div class="mf">Applies from the next message</div>`);
+  }
+  clientBtn.onclick = e => { e.stopPropagation(); clientMenu.hidden ? openClientMenu() : closePops(); };
+  function pickClient(id) {
+    const next = id ? clientsList.find(c => c.id === id) || null : null;
+    chatClient = next; renderClient(); closePops(); input.focus();
+    vscode.postMessage({ type: 'setClient', id: next ? next.id : null }); // the extension adds the "Now working for…" line to the chat
+  }
+  clientMenu.addEventListener('click', e => {
+    const it = e.target.closest('[data-client]'); if (!it) return;
+    pickClient(it.dataset.client ? Number(it.dataset.client) : null);
+  });
+  // `/client <name>`: the clients whose name matches (all of them for an empty query), "All clients" first.
+  function clientMatches(q) {
+    q = q.trim().toLowerCase();
+    const all = { id: null, name: 'All clients' };
+    if (!q) return [all, ...clientsList];
+    const hits = clientsList.filter(c => c.name.toLowerCase().startsWith(q)).concat(clientsList.filter(c => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q)));
+    return ('all clients'.startsWith(q) || q === 'all' ? [all] : []).concat(hits);
+  }
+  handlers.clients = m => { clientsList = m.clients || []; renderClient(); };
+  handlers.client = m => { chatClient = m.client || null; renderClient(); };
+  handlers.clientNote = m => { closeGroup(); add($(`<div class="worked" data-client-note>💼 ${esc(m.text)}</div>`)); };
+
   // slash commands: actions run at once; prompts drop a starter into the box
   const COMMANDS = [
     ['new', 'Start a new chat in a new tab', () => vscode.postMessage({ type: 'newTab' })],
     ['history', 'Open chat history', () => setTimeout(openHist)],
     ['model', 'Switch model', () => setTimeout(openModelMenu)],
+    ['client', 'Pick the client this chat works for', () => { input.value = '/client '; input.focus(); slashIdx = 0; renderSlashFor(input.value); }],
     ['drafts', 'Mode: drafts only', () => setMode('drafts')],
     ['plan', 'Mode: plan first', () => setMode('plan')],
     ['sends', 'Mode: sends on (live)', () => setMode('sends')],
@@ -595,41 +635,67 @@
     ['stop', 'Stop the current run', () => vscode.postMessage({ type: 'stop' })],
   ];
   let slashIdx = 0, slashList = [];
-  function renderSlash(q) {
-    slashList = COMMANDS.filter(([n, d]) => n.startsWith(q) || (q.length > 1 && d.toLowerCase().includes(q)));
+  // slashList rows: [key, description, action, label shown instead of /key]
+  function showSlash(title, rows) {
+    slashList = rows;
     if (!slashList.length) return closePops();
     slashIdx = Math.min(slashIdx, slashList.length - 1);
-    openPop(slashMenu, `<div class="ph">Commands</div>` + slashList.map(([n, d, f], i) => `<div class="pi${i === slashIdx ? ' hot' : ''}" data-cmd="${n}">
-      <span class="sn">/${n}</span><span class="sd">${esc(d)}</span>${typeof f === 'string' ? '<span class="pk">prompt</span>' : ''}</div>`).join(''));
+    openPop(slashMenu, `<div class="ph">${title}</div>` + slashList.map(([n, d, f, label], i) => `<div class="pi${i === slashIdx ? ' hot' : ''}" data-cmd="${esc(n)}">
+      <span class="sn">${esc(label || '/' + n)}</span><span class="sd">${esc(d)}</span>${typeof f === 'string' ? '<span class="pk">prompt</span>' : ''}</div>`).join(''));
     slashMenu.querySelector('.hot')?.scrollIntoView({ block: 'nearest' });
   }
+  function renderSlash(q) {
+    showSlash('Commands', COMMANDS.filter(([n, d]) => n.startsWith(q) || (q.length > 1 && d.toLowerCase().includes(q))));
+  }
+  function renderClientSlash(q) {
+    if (!clientsList.length) {
+      slashList = [];
+      return openPop(slashMenu, `<div class="ph">Client</div><div class="mf">No clients yet. Add them on the Clients page in the Kestrel app.</div>`);
+    }
+    const cur = chatClient ? chatClient.id : null;
+    showSlash('Client · this chat works for', clientMatches(q).map(c => [`client:${c.id ?? 'all'}`,
+      (c.id === cur ? '✓ ' : '') + (c.id ? 'Only its own browser sessions' : 'Any client, one at a time'), () => pickClient(c.id), `/client ${c.name}`]));
+  }
+  // what the box holds decides the menu: "/cl" lists commands, "/client ac" lists clients
+  function renderSlashFor(v) {
+    const c = v.match(/^\/client\s(.*)$/i);
+    if (c) return renderClientSlash(c[1]);
+    const m = v.match(/^\/(\w*)$/);
+    if (m) renderSlash(m[1].toLowerCase()); else if (!slashMenu.hidden) closePops();
+  }
   function choose(cmd) {
-    const c = COMMANDS.find(x => x[0] === cmd); if (!c) return false;
+    const c = slashList.find(x => x[0] === cmd) || COMMANDS.find(x => x[0] === cmd); if (!c) return false;
     closePops();
     if (typeof c[2] === 'string') { input.value = c[2]; input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     else { input.value = ''; c[2](); }
     input.dispatchEvent(new Event('input'));
     return true;
   }
-  function runSlash(t) { return /^\/\w+$/.test(t) && choose(t.slice(1).toLowerCase()); }
+  function runSlash(t) {
+    const c = t.match(/^\/client(?:\s+(.*))?$/i);
+    if (c) { // "/client acme" + Enter: pick it when exactly one client matches; otherwise show the list to choose from
+      const hits = c[1] ? clientMatches(c[1]) : [];
+      if (hits.length === 1) { input.value = ''; pickClient(hits[0].id); return true; }
+      input.value = '/client ' + (c[1] || ''); slashIdx = 0; renderClientSlash(c[1] || ''); input.focus();
+      return true;
+    }
+    return /^\/\w+$/.test(t) && choose(t.slice(1).toLowerCase());
+  }
   document.getElementById('slash').onclick = e => {
     e.stopPropagation();
     if (!slashMenu.hidden) return closePops();
     input.value = '/'; input.focus(); slashIdx = 0; renderSlash('');
   };
   slashMenu.addEventListener('click', e => { const it = e.target.closest('[data-cmd]'); if (it) choose(it.dataset.cmd); });
-  input.addEventListener('input', () => {
-    const m = input.value.match(/^\/(\w*)$/);
-    if (m) renderSlash(m[1].toLowerCase()); else if (!slashMenu.hidden) closePops();
-  });
+  input.addEventListener('input', () => renderSlashFor(input.value));
   document.addEventListener('keydown', e => {
     if (slashMenu.hidden) { if (e.key === 'Escape' && pops.some(p => !p.hidden)) { e.preventDefault(); e.stopPropagation(); closePops(); } return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); e.stopPropagation();
       slashIdx = (slashIdx + (e.key === 'ArrowDown' ? 1 : slashList.length - 1)) % slashList.length;
-      renderSlash((input.value.match(/^\/(\w*)$/) || [, ''])[1].toLowerCase());
+      renderSlashFor(input.value);
     } else if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
-      e.preventDefault(); e.stopPropagation(); choose(slashList[slashIdx][0]);
+      e.preventDefault(); e.stopPropagation(); if (slashList[slashIdx]) choose(slashList[slashIdx][0]);
     } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePops(); }
   }, true);
   renderAtts();

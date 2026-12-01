@@ -348,7 +348,7 @@ const GROUPS: [string, string, Def[]][] = [
     { k: "min_fit", label: "Lowest match score to add someone (0 to 100)", kind: "int", min: 0, max: 100 },
     { k: "model", label: "AI model", kind: "text" },
     { k: "ai_guidance", label: "Extra instructions for the AI", kind: "long", hint: "For example: never mention pricing, keep it under 3 sentences." },
-    { k: "use_team_setup", label: "Use the team's shared setup", kind: "bool", hint: "Adopt the product, subreddits and template the team publishes." },
+    { k: "use_team_setup", label: "Use the shared setup", kind: "bool", hint: "Adopt the product, subreddits and template shared for this account's client (or the team's, if it has no client)." },
   ]],
 ];
 const KNOWN = new Set(GROUPS.flatMap(([, , ds]) => ds.map((d) => d.k)));
@@ -448,10 +448,10 @@ export function TeamActivity() {
     <div>
       <div className="mb-3 flex flex-wrap gap-2">
         <Button size="sm" onClick={() => pg.run(() => pg.op("brain_backfill"))}>Record this account's past DMs &amp; comments</Button>
-        <Button size="sm" onClick={() => pg.run(() => pg.op("team_pull", { force: true }))}>Pull team setup</Button>
-        <Button size="sm" onClick={async () => { if (await confirm({ title: "Share this account's setup with the team?", body: "The product, subreddits, template and shared settings replace the team's. Other accounts adopt them next time they run.", action: "Publish setup" })) pg.run(() => pg.op("team_publish")); }}>Publish this account&apos;s setup to the team</Button>
+        <Button size="sm" onClick={() => pg.run(() => pg.op("team_pull", { force: true }))}>Pull shared setup</Button>
+        <Button size="sm" onClick={async () => { if (await confirm({ title: "Share this account's setup?", body: "The product, subreddits, template and shared settings go to this account's client: its other sessions adopt them next time they run. An account with no client shares with the team's other unfiled accounts instead. Other clients are never touched.", action: "Publish setup" })) pg.run(() => pg.op("team_publish")); }}>Share this account&apos;s setup</Button>
       </div>
-      <p className="mb-3 text-sm text-mute">Team setup version {b.team_setup.version}{b.team_setup.product ? ` · ${b.team_setup.product}` : ""} · {b.team_setup.subreddits} subreddits · Limits: {Object.entries(b.team_setup.limits || {}).map(([a, x]) => `${LIMIT_WORDS[a] ?? a} ${x}`).join(", ") || "none"}</p>
+      <p className="mb-3 text-sm text-mute">Team setup (accounts without a client) version {b.team_setup.version}{b.team_setup.product ? ` · ${b.team_setup.product}` : ""} · {b.team_setup.subreddits} subreddits · Limits: {Object.entries(b.team_setup.limits || {}).map(([a, x]) => `${LIMIT_WORDS[a] ?? a} ${x}`).join(", ") || "none"}</p>
       <p className="mb-3 text-sm"><b>Our accounts:</b> {b.accounts.map((a: any) => `u/${a.username} (${a.profile || "#" + a.profile_id})`).join(" · ") || <span className="text-mute">none registered yet</span>}</p>
       <Section title={`Team memory · last ${b.summary.days} days, every account`} hint={`${k.dm || 0} DMs · ${k.reply || 0} replies · ${k.comment || 0} comments · ${k.post || 0} posts · ${k.upvote || 0} upvotes${b.summary.stuck_claims ? ` · ${b.summary.stuck_claims} stuck claim(s)` : ""}`}>
         <Table cols={["Subreddit", N("DMs"), N("Replies"), N("Comments"), N("Posts"), N("Upvotes"), "Last"]} rows={b.summary.by_subreddit.map((r: any) => [`r/${r.subreddit}`, r.dms, r.replies, r.comments, r.posts, r.upvotes, <When key="w" t={r.last_at} />])} />

@@ -14,6 +14,36 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 - Never type or ask for a Reddit password. Sign-in is a human step.
 - Stop on any suspension, captcha, shadow-limit or repeated failure. Report it, don't work around it.
 - Report only what tools returned. If you didn't check something, say so.
+- Client work happens only on that client's own sessions, with that client's product. Never use one client's account or wording for another.
+
+## `work_for_a_client`: Do something for one client (find leads, write, reply, report...) on that client's own sessions
+
+**When:** The person names a client: 'for Acme, find people...', 'how is Beta doing?', 'reply to Acme's DMs'.
+
+1. `clients()`: Find the client (by name) and its sessions. Use ONLY those profile ids from here on.
+2. `agent_op(id='<id>', op='product_show')`: On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it.
+3. `fleet()`: Which of the client's sessions are running, and is each `proxied`?
+4. `profiles_start(ids=['<id>'])`: Start the client's sessions that the job needs (stays within the running-browser limit).
+5. `playbook(name='find_leads')`: Then follow the playbook for the job itself (find_leads, write_dms, handle_replies, comment_campaign, report...) on these ids only.
+
+**Stop if:**
+- The client has no sessions yet: ask the person to add one (with its own proxy) in the app, or use profile_create with client=<name> and a proxy they give you.
+- A session's product is another client's: stop, run team_pull on it, and check product_show again before writing anything.
+
+**Done when:** The job is done on the client's sessions and you've reported what was done for that client.
+
+## `work_across_all_clients`: Do the same job for every client, one client at a time
+
+**When:** The person asks for something across clients: 'morning round for all clients', 'report on every client', 'reply to everyone's DMs'.
+
+1. `clients()`: Every client and its sessions. Skip '(no client)'.
+2. `playbook(name='work_for_a_client')`: For each client in turn, follow work_for_a_client: its own sessions, its own product, never mixed with another's.
+3. `shared_limits()`: The team-wide DM/comment/post pool is shared by every client: check it between clients and stop early if it runs out.
+
+**Stop if:**
+- The running-browser limit is reached: finish one client and stop its sessions (profiles_stop) before starting the next.
+
+**Done when:** Every client has been handled, and you report per client: what was done, what's waiting, anything that needs the person.
 
 ## `onboard_account`: Add a new Reddit account and get it ready to work
 
@@ -43,7 +73,7 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 2. `playbook(name='research_a_community')`: Pick the subreddits yourself: follow research_a_community on candidates (rules on promotion and DMs matter most).
 3. `agent_op(id='<id>', op='subs_edit', args={'add': ['r/saas', 'r/startups'], 'disable': ['r/example']})`: Enable the ones that fit; leave out any that ban promotion or DMs.
 4. `agent_op(id='<id>', op='product_show')`: Read it back and check it matches what the user sells.
-5. `agent_op(id='<id>', op='team_publish')`: Share this setup so every other account adopts it (owners/admins only). Other accounts then run team_pull.
+5. `agent_op(id='<id>', op='team_publish')`: Share this setup (owners/admins only). On a client's session it goes to that client's other sessions only; on a session without a client, to the team's. They then run team_pull.
 
 **Stop if:**
 - You can't tell what the product does: ask the user. Never invent features, pricing or customers.

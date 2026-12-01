@@ -64,13 +64,14 @@ class Backend:
     """Everything the tools do, as plain methods. No MCP types in here, so tests drive it directly."""
 
     def __init__(self, base: str | None = None, key: str | None = None, *, send: bool = True, allow_governor: bool = False, require_proxy: bool = False,
-                 transport: httpx.BaseTransport | None = None, home=None):
+                 transport: httpx.BaseTransport | None = None, home=None, client: int | None = None):
         # Claude's side of the network boundary: local control plane, no proxy (see netguard.py)
         self.base = (base or require_loopback(os.environ.get("KESTREL_API_BASE") or "http://127.0.0.1:4510/v1", "KESTREL_API_BASE")).rstrip("/")
         self.key = key or os.environ.get("KESTREL_API_KEY") or _local_key()
         self.send = send
         self.allow_governor = allow_governor
         self.require_proxy = require_proxy
+        self.client = client  # the one client this server works for (`kestrel mcp --client ID`); None = every client
         from . import allowance
         self.max_live = allowance.browsers()  # the plan: one browser = one profile
         self.home = home
@@ -90,9 +91,68 @@ class Backend:
             raise RuntimeError(f"Kestrel API {r.status_code}: {detail}")
         return r.json() if r.content else {}
 
+    # ---- clients: the agency's customers. Each has its own browser sessions (profiles), each on its own proxy ----
+    def _client_names(self) -> dict[int, str]:
+        try:
+            return {c["id"]: c["name"] for c in self._api("GET", "/clients")}
+        except RuntimeError as e:
+            if "404" in str(e):  # an app from before clients: nobody has one
+                return {}
+            raise
+
     def profiles(self) -> list[dict]:
-        keep = ("id", "name", "os", "running", "tags", "notes", "proxy_host", "start_url")
-        return [{k: p[k] for k in keep if k in p} | {"live": control.is_live(p["id"], self.home)} for p in self._api("GET", "/profiles")]
+        keep = ("id", "name", "os", "running", "tags", "notes", "proxy_host", "start_url", "client_id")
+        rows = [p for p in self._api("GET", "/profiles") if self.client is None or p.get("client_id") == self.client]
+        names = self._client_names() if any(p.get("client_id") for p in rows) else {}
+        return [{k: p[k] for k in keep if k in p} | {"client": names.get(p.get("client_id")), "live": control.is_live(p["id"], self.home)}
+                for p in rows]
+
+    def clients(self) -> list[dict]:
+        """Every client (or only this server's one) with its notes and its browser sessions."""
+        ps = self._api("GET", "/profiles")
+        out = []
+        for c in self._api("GET", "/clients"):
+            if self.client is not None and c["id"] != self.client:
+                continue
+            mine = [p for p in ps if p.get("client_id") == c["id"]]
+            out.append({"id": c["id"], "name": c["name"], "notes": c.get("notes") or "", "has_shared_setup": bool(c.get("setup_version")),
+                        "sessions": [{"id": p["id"], "name": p["name"], "proxy_host": p.get("proxy_host") or None, "running": bool(p.get("running")),
+                                      "live": control.is_live(p["id"], self.home)} for p in mine]})
+        if self.client is None:
+            loose = [p for p in ps if not p.get("client_id")]
+            if loose:
+                out.append({"id": None, "name": "(no client)", "notes": "Sessions not filed under a client. Don't use them for client work.",
+                            "sessions": [{"id": p["id"], "name": p["name"], "proxy_host": p.get("proxy_host") or None} for p in loose]})
+        return out
+
+    def resolve_client(self, client: int | str) -> dict:
+        """A client by id or by name (case-insensitive, or a unique prefix)."""
+        cs = self._api("GET", "/clients")
+        if isinstance(client, int) or str(client).strip().isdigit():
+            hit = [c for c in cs if c["id"] == int(client)]
+        else:
+            q = str(client).strip().lower()
+            hit = [c for c in cs if c["name"].lower() == q] or [c for c in cs if c["name"].lower().startswith(q)]
+        if len(hit) != 1:
+            names = ", ".join(c["name"] for c in cs) or "none yet"
+            raise RuntimeError(f"{'No' if not hit else 'More than one'} client matches {client!r}. Clients: {names}.")
+        return hit[0]
+
+    def check_scope(self, pids: list[int]) -> None:
+        """A server started for one client never touches another client's sessions (nor ones outside any client)."""
+        if self.client is None or not pids:
+            return
+        by_id = {p["id"]: p for p in self._api("GET", "/profiles")}
+        names = self._client_names()
+        mine = names.get(self.client, f"client {self.client}")
+        for pid in pids:
+            p = by_id.get(pid)
+            if p is None:
+                raise RuntimeError(f"No profile {pid}.")
+            if p.get("client_id") != self.client:
+                other = names.get(p.get("client_id")) if p.get("client_id") else None
+                raise RuntimeError(f"Profile {pid} ({p['name']}) belongs to {other or 'no client'}, not {mine}. This chat works only for {mine}: "
+                                   f"use one of {mine}'s sessions (clients() lists them).")
 
     def profile_start(self, pid: int, headless: bool = False, _live_count: int | None = None, wait: float = 0.0) -> dict:
         live = _live_count if _live_count is not None else len([p for p in self._live() if p["id"] != pid])
@@ -252,10 +312,18 @@ class Backend:
         return self.job(pid, kind, **args)
 
     # ---- campaigns: many accounts at once ----
-    def profile_create(self, name: str, proxy: str = "", proxy_name: str = "", tags: list[str] | None = None, notes: str = "") -> dict:
-        """A new Reddit account profile. Refused (412) until the Kestrel extension is installed: see extension_install."""
+    def profile_create(self, name: str, proxy: str = "", proxy_name: str = "", tags: list[str] | None = None, notes: str = "",
+                       client: int | str | None = None) -> dict:
+        """A new Reddit account profile, for `client` when given (then a proxy is required). Refused (412) until the Kestrel extension is
+        installed: see extension_install."""
+        cid = self.resolve_client(client)["id"] if client not in (None, "") else self.client
+        if self.client is not None and cid != self.client:
+            raise RuntimeError("This chat works only for one client; new sessions go to that client.")
+        if cid is not None and not proxy.strip():
+            raise RuntimeError("A client's browser session needs its own proxy. Ask the person for one (or to add it in the app with "
+                               "proxy_open_app); never create a client session without one.")
         body = {"name": name, "proxy": proxy, "proxy_name": proxy_name, "tags": tags or [], "notes": notes,
-                "start_url": "https://www.reddit.com/login"}
+                "start_url": "https://www.reddit.com/login", "client_id": cid}
         return self._api("POST", "/profiles", body)
 
     def extension_status(self) -> dict:
@@ -511,7 +579,12 @@ INSTRUCTIONS = (
     "The browser refuses every site but Reddit. Daily cap, active hours and pacing are enforced inside the browser session and "
     "cannot be changed from here. If a call says the agent is busy, wait; one job at a time per session. "
     "post_reddit_comment and send_reddit_dm act directly in a standalone profile; they obey the same limits, but prefer "
-    "send_lead / post_comment.")
+    "send_lead / post_comment. "
+    "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
+    "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
+    "clients() first. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
+    "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
 
 def _server_class():
@@ -539,10 +612,19 @@ def build_server(backend: Backend):
 
 def register(srv, backend: Backend) -> None:
     """Add the orchestrator tools to `srv`. Tool functions are thin: Backend does the work, in a thread so a slow call never stalls the stdio loop."""
+    def scoped(k: dict) -> list[int]:
+        """The profile ids a call is about: `id`, `ids`, or each task's `id` (fleet_dispatch)."""
+        out = [k["id"]] if isinstance(k.get("id"), int) else []
+        out += [int(i) for i in (k.get("ids") or []) if str(i).isdigit()]
+        out += [int(t["id"]) for t in (k.get("tasks") or []) if isinstance(t, dict) and str(t.get("id", "")).isdigit()]
+        return out
+
     def tool(fn):
         @functools.wraps(fn)  # keeps the real signature, which is what the SDK turns into the tool's input schema
         async def wrapped(*a, **k):
             try:
+                if backend.client is not None:
+                    await asyncio.to_thread(backend.check_scope, scoped(k))
                 return await asyncio.to_thread(fn, *a, **k)
             except RuntimeError as e:
                 # The SDK hides the text of ordinary exceptions from the client; a ToolError's text reaches Claude. Every message
@@ -569,8 +651,14 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def profiles() -> list[dict]:
-        """List Kestrel browser profiles (id, name, os, running, live = a session is attached on this machine)."""
+        """List Kestrel browser profiles (id, name, os, running, client, live = a session is attached on this machine)."""
         return b.profiles()
+
+    @tool
+    def clients() -> list[dict]:
+        """The agency's clients, each with its notes and its browser sessions (profile ids). Work for a client happens ONLY on its own
+        sessions. Call this first whenever the person names a client, or asks for something across all clients."""
+        return b.clients()
 
     @tool
     def profile_start(id: int, headless: bool = False) -> dict:
@@ -635,9 +723,11 @@ def register(srv, backend: Backend) -> None:
         return b.agent_op(id, op, args)
 
     @tool
-    def profile_create(name: str, proxy: str = "", proxy_name: str = "", tags: list[str] | None = None, notes: str = "") -> dict:
-        """Add a Reddit account profile (its own fingerprint, optional proxy). Refused until the Kestrel extension is installed: call extension_install first."""
-        return b.profile_create(name, proxy, proxy_name, tags, notes)
+    def profile_create(name: str, proxy: str = "", proxy_name: str = "", tags: list[str] | None = None, notes: str = "",
+                       client: str | None = None) -> dict:
+        """Add a Reddit account profile (its own fingerprint and proxy). `client` (name or id) files it under that client, and then a proxy
+        is required: every client session runs on its own. Refused until the Kestrel extension is installed: call extension_install first."""
+        return b.profile_create(name, proxy, proxy_name, tags, notes, client)
 
     @tool
     def extension_status() -> dict:

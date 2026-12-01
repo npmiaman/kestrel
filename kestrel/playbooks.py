@@ -42,6 +42,31 @@ WAIT = S("agent_wait", "Block until the job finishes (repeat while state is stil
 HUMAN = lambda why: {"tool": None, "human": True, "why": why, "args": {}}
 
 PLAYBOOKS: dict[str, dict] = {
+    "work_for_a_client": {
+        "title": "Do something for one client (find leads, write, reply, report...) on that client's own sessions",
+        "when": "The person names a client: 'for Acme, find people...', 'how is Beta doing?', 'reply to Acme's DMs'.",
+        "steps": [
+            S("clients", "Find the client (by name) and its sessions. Use ONLY those profile ids from here on."),
+            AO("product_show", "On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it."),
+            S("fleet", "Which of the client's sessions are running, and is each `proxied`?"),
+            S("profiles_start", "Start the client's sessions that the job needs (stays within the running-browser limit).", ids=["<id>"]),
+            S("playbook", "Then follow the playbook for the job itself (find_leads, write_dms, handle_replies, comment_campaign, report...) on these ids only.", name="find_leads"),
+        ],
+        "stop_if": ["The client has no sessions yet: ask the person to add one (with its own proxy) in the app, or use profile_create with client=<name> and a proxy they give you.",
+                    "A session's product is another client's: stop, run team_pull on it, and check product_show again before writing anything."],
+        "done_when": "The job is done on the client's sessions and you've reported what was done for that client.",
+    },
+    "work_across_all_clients": {
+        "title": "Do the same job for every client, one client at a time",
+        "when": "The person asks for something across clients: 'morning round for all clients', 'report on every client', 'reply to everyone's DMs'.",
+        "steps": [
+            S("clients", "Every client and its sessions. Skip '(no client)'."),
+            S("playbook", "For each client in turn, follow work_for_a_client: its own sessions, its own product, never mixed with another's.", name="work_for_a_client"),
+            S("shared_limits", "The team-wide DM/comment/post pool is shared by every client: check it between clients and stop early if it runs out."),
+        ],
+        "stop_if": ["The running-browser limit is reached: finish one client and stop its sessions (profiles_stop) before starting the next."],
+        "done_when": "Every client has been handled, and you report per client: what was done, what's waiting, anything that needs the person.",
+    },
     "onboard_account": {
         "title": "Add a new Reddit account and get it ready to work",
         "when": "The user wants another account, or a fresh start on a new one.",
@@ -69,7 +94,7 @@ PLAYBOOKS: dict[str, dict] = {
             S("playbook", "Pick the subreddits yourself: follow research_a_community on candidates (rules on promotion and DMs matter most).", name="research_a_community"),
             AO("subs_edit", "Enable the ones that fit; leave out any that ban promotion or DMs.", add=["r/saas", "r/startups"], disable=["r/example"]),
             AO("product_show", "Read it back and check it matches what the user sells."),
-            AO("team_publish", "Share this setup so every other account adopts it (owners/admins only). Other accounts then run team_pull."),
+            AO("team_publish", "Share this setup (owners/admins only). On a client's session it goes to that client's other sessions only; on a session without a client, to the team's. They then run team_pull."),
         ],
         "stop_if": ["You can't tell what the product does: ask the user. Never invent features, pricing or customers."],
         "done_when": "product_show matches what the user sells and at least a few subreddits are enabled.",
@@ -318,6 +343,7 @@ RULES = [
     "Never type or ask for a Reddit password. Sign-in is a human step.",
     "Stop on any suspension, captcha, shadow-limit or repeated failure. Report it, don't work around it.",
     "Report only what tools returned. If you didn't check something, say so.",
+    "Client work happens only on that client's own sessions, with that client's product. Never use one client's account or wording for another.",
 ]
 
 

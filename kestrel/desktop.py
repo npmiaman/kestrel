@@ -862,10 +862,20 @@ def make_app() -> FastAPI:
         return {"ok": True}
 
     # ------------------------------------------------------------ automation API (/v1)
+    def with_host(ps: list) -> list:
+        """`proxy_host` (host:port, never the credentials) for the API's callers: Claude's tools and the VS Code panel read it to tell
+        whether an account is on a proxy without ever handling the proxy's password."""
+        from urllib.parse import urlsplit
+        for p in ps:
+            server = (p.get("proxy") or {}).get("server") or ""
+            u = urlsplit(server if "://" in server else f"http://{server}") if server else None
+            p["proxy_host"] = (f"{u.hostname}:{u.port}" if u.port else u.hostname) if u and u.hostname else ""
+        return ps
+
     @app.get("/v1/profiles")
     def v1_list():
         c = client()
-        return with_local(c.profiles(team(c)))
+        return with_host(with_local(c.profiles(team(c))))
 
     @app.post("/v1/profiles")
     def v1_create(body: NewProfile):
@@ -879,7 +889,7 @@ def make_app() -> FastAPI:
 
     @app.get("/v1/profiles/{pid}")
     def v1_get(pid: int):
-        return with_local([client().profile(pid)])[0]
+        return with_host(with_local([client().profile(pid)]))[0]
 
     @app.patch("/v1/profiles/{pid}")
     def v1_patch(pid: int, body: EditProfile):

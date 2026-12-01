@@ -44,6 +44,21 @@ class CentralBrain:
         self._ctx: dict[str, tuple[float, str]] = {}
         self._own: tuple[float, set[str]] = (0.0, set())
         self.setup_unreadable = False
+        # Whose shared setup this session follows: "team", or "client:<id>" when its profile belongs to one of the agency's
+        # clients. Looked up each time, so a session moved to another client follows its new client from the next pull.
+        self.scope, self.scope_name = "team", "the team"
+
+    def _client(self) -> tuple[int, str] | None:
+        if not self.pid:
+            return None
+        try:
+            cid = self.c.profile(self.pid).get("client_id")
+            if not cid:
+                return None
+            name = next((x["name"] for x in self.c.clients(self.tid) if x["id"] == cid), f"client {cid}")
+            return cid, name
+        except Exception:
+            return None
 
     def _call(self, fn, *a, **kw):
         try:
@@ -118,19 +133,27 @@ class CentralBrain:
 
     def team_config(self) -> tuple[int, dict]:
         """(version, shared setup + "limits"). (0, {}) if nothing is published or the server can't be asked. The setup is sealed with
-        the team key; the limits are plain numbers because the server enforces them."""
+        the team key; the limits are plain numbers because the server enforces them. A client's session gets its client's setup
+        (with the team's limits); every other session gets the team's. `self.scope` says which."""
+        cl = self._client()
+        self.scope, self.scope_name = (f"client:{cl[0]}", cl[1]) if cl else ("team", "the team")
         try:
             r = self.c.kestrel_config(self.tid)
+            limits = r["limits"]
+            if cl:
+                r = self.c.client_setup(self.tid, cl[0])
         except Exception:
             return 0, {}
         self.setup_unreadable = r["unreadable"]
         data = dict(r["setup"] or {})
-        if r["limits"]:
-            data["limits"] = r["limits"]
+        if limits:
+            data["limits"] = limits
         return r["version"], data
 
     def put_setup(self, setup: dict, base_version: int) -> int:
-        """Publish the shared setup (sealed). The team's limits are left as they are."""
+        """Publish the shared setup (sealed) for this session's scope: its client's, or the team's. The team's limits are left as they are."""
+        if self.scope.startswith("client:"):
+            return self._call(self.c.put_client_setup, self.tid, int(self.scope.split(":")[1]), base_version, setup)["version"]
         return self._call(self.c.kestrel_put_config, self.tid, base_version, setup=setup)["version"]
 
     def put_limits(self, limits: dict, base_version: int) -> int:

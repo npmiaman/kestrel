@@ -61,7 +61,7 @@ def backend(home, send=True, handler=None, governor=False):
 def test_profiles_hides_unlisted_fields_and_marks_live(session):
     _, _, _, home = session
     out = backend(home).profiles()
-    assert out == [{"id": 7, "name": "acct", "os": "mac", "running": True, "live": True}]
+    assert out == [{"id": 7, "name": "acct", "os": "mac", "running": True, "client": None, "live": True}]
 
 
 def test_api_key_sent_and_app_down_is_explained(session):

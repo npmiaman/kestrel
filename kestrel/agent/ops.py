@@ -484,24 +484,27 @@ def team_show(c: Ctx, _a: dict) -> dict:
         raise RuntimeError("the central brain is unavailable")
     v, data = c.brain.team_config()
     lim = data.get("limits") or {}
-    return {"version": v, "mine": c.st.team_version, "data": data,
-            "out": f"team setup v{v} (this account has v{c.st.team_version}, {'follows' if c.st.settings['use_team_setup'] else 'ignores'} it)\n"
+    mine = c.st.team_version if c.st.team_scope == c.brain.scope else 0
+    return {"version": v, "mine": mine, "scope": c.brain.scope, "data": data,
+            "out": f"shared setup of {c.brain.scope_name} v{v} (this account has v{mine}, {'follows' if c.st.settings['use_team_setup'] else 'ignores'} it)\n"
                    f"  product: {(data.get('product') or {}).get('name', '-')}   subreddits: {len(data.get('subreddits') or [])}   "
                    f"template: {'yes' if data.get('template') else '-'}\n"
                    f"  limits: " + (", ".join(f"{k}={v}" for k, v in lim.items()) or "none")}
 
 
 def team_pull(c: Ctx, a: dict | None = None) -> dict:
-    """Adopt the team's shared setup (product, subreddits, template, shared settings) if it is newer than ours.
-    Per-account things (caps, hours, username, warm-up, which subreddits you visited when) are never touched."""
+    """Adopt the shared setup (product, subreddits, template, shared settings) if it is newer than ours: the setup of this account's
+    client when it has one, else the team's. Per-account things (caps, hours, username, warm-up, which subreddits you visited
+    when) are never touched."""
     force = bool((a or {}).get("force"))
     if not c.brain:
         raise RuntimeError("the central brain is unavailable")
     if not c.st.settings["use_team_setup"] and not force:
         return {"pulled": False, "out": "this account ignores the team setup (use_team_setup=false)"}
     v, data = c.brain.team_config()
-    if not data or (v <= c.st.team_version and not force):
-        return {"pulled": False, "out": "already up to date" if data else "the team has no shared setup yet"}
+    mine = c.st.team_version if c.st.team_scope == c.brain.scope else 0  # a version of another client's setup means nothing here
+    if not data or (v <= mine and not force):
+        return {"pulled": False, "out": "already up to date" if data else f"{c.brain.scope_name} has no shared setup yet"}
     if data.get("product"):
         c.st.product = data["product"]
     if data.get("subreddits"):
@@ -513,13 +516,14 @@ def team_pull(c: Ctx, a: dict | None = None) -> dict:
     for k, val in (data.get("settings") or {}).items():
         if k in SHARED_SETTINGS:
             c.st.settings[k] = val
-    c.st.team_version = v
-    return {"pulled": True, "out": f"adopted the team setup v{v}: product {(c.st.product or {}).get('name', '-')}, "
+    c.st.team_version, c.st.team_scope = v, c.brain.scope
+    return {"pulled": True, "out": f"adopted the shared setup of {c.brain.scope_name} v{v}: product {(c.st.product or {}).get('name', '-')}, "
                                    f"{len(c.st.subreddits)} subreddits"}
 
 
 def team_publish(c: Ctx, _a: dict) -> dict:
-    """Share this account's setup with the whole team (owners/admins). Other accounts adopt it next time they run."""
+    """Share this account's setup (owners/admins): with the other sessions of its client when it belongs to one, else with the
+    whole team. They adopt it next time they run; other clients' sessions never do."""
     if not c.brain:
         raise RuntimeError("the central brain is unavailable")
     if not c.st.product:
@@ -531,8 +535,8 @@ def team_publish(c: Ctx, _a: dict) -> dict:
         new = c.brain.put_setup(setup, v)
     except Exception as e:
         raise RuntimeError(f"couldn't publish: {getattr(e, 'detail', e)}")
-    c.st.team_version = new
-    return {"version": new, "out": f"published as team setup v{new}"}
+    c.st.team_version, c.st.team_scope = new, c.brain.scope
+    return {"version": new, "scope": c.brain.scope, "out": f"published as the shared setup of {c.brain.scope_name} v{new}"}
 
 
 def status(c: Ctx, _a: dict) -> dict:

@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS team_keys(team_id {int}, user_id {int}, epoch {int} N
 CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, team_id {int} NOT NULL, role TEXT NOT NULL,
   created_by {int} NOT NULL, expires {real} NOT NULL, used_by {int});
 CREATE TABLE IF NOT EXISTS clients(id {pk}, team_id {int} NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
-  created {real} NOT NULL DEFAULT 0);
+  created {real} NOT NULL DEFAULT 0, setup TEXT NOT NULL DEFAULT '', setup_version {int} NOT NULL DEFAULT 0,
+  setup_updated {real} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS profiles(id {pk}, team_id {int} NOT NULL, name TEXT NOT NULL, os TEXT NOT NULL,
   client_id {int}, notes TEXT DEFAULT '', tags TEXT DEFAULT '[]', proxy TEXT, start_url TEXT DEFAULT '',
   canvas TEXT NOT NULL DEFAULT 'noise', fingerprint TEXT NOT NULL, created_by {int} NOT NULL,
@@ -109,7 +110,10 @@ class Database:
             self._folders_to_clients(con)  # before the DDL, so CREATE TABLE IF NOT EXISTS clients doesn't make an empty twin
             for stmt in filter(str.strip, ddl.split(";")):
                 con.execute(stmt)
-            for col, decl in (("notes", "TEXT NOT NULL DEFAULT ''"), ("created", f"{TYPES[self.dialect]['real']} NOT NULL DEFAULT 0")):
+            t = TYPES[self.dialect]
+            for col, decl in (("notes", "TEXT NOT NULL DEFAULT ''"), ("created", f"{t['real']} NOT NULL DEFAULT 0"),
+                              ("setup", "TEXT NOT NULL DEFAULT ''"), ("setup_version", f"{t['int']} NOT NULL DEFAULT 0"),
+                              ("setup_updated", f"{t['real']} NOT NULL DEFAULT 0")):
                 if col not in self._columns(con, "clients"):
                     con.execute(f"ALTER TABLE clients ADD COLUMN {col} {decl}")
             # Older databases made kestrel_config before it had a logging column. Add it only when it's missing: on Postgres a

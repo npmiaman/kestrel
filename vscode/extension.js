@@ -131,7 +131,8 @@ class Chat {
     }
     const c = cfg();
     const m = mode();
-    const { args: mcpArgs, env: mcpEnv } = lib.buildMcpArgs(m, k => c.get(k));
+    const client = this.meta.client || null; // which client this chat works for (null: any of them)
+    const { args: mcpArgs, env: mcpEnv } = lib.buildMcpArgs(m, k => c.get(k), client);
     const pcmd = this.kestrelCmd();
     const mcpConfig = JSON.stringify({ mcpServers: { kestrel: { command: '/bin/sh', args: ['-c', 'cd "$0" && exec "$@"', this.kestrelDir(pcmd), pcmd, ...mcpArgs], env: mcpEnv } } });
     // Old chats were started in the workspace folder; their Claude sessions only resume from there.
@@ -142,7 +143,7 @@ class Chat {
       '--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
       '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
       '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
-      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m],
+      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client),
       '--disable-slash-commands', '--setting-sources', 'local',
       '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
     for (const d of attDirs) args.push('--add-dir', d);
@@ -248,6 +249,8 @@ class Binding {
     for (const e of chat.log) this.webview.postMessage(e);
     this.webview.postMessage(uiState(chat.running));
     this.webview.postMessage({ type: 'fleet', ...this.hub.fleet.state });
+    this.webview.postMessage({ type: 'clients', clients: this.hub.fleet.clients });
+    this.webview.postMessage({ type: 'client', client: chat.meta.client || null });
     this.webview.postMessage(this.hub.historyMsg(this));
     this.retitle();
   }
@@ -260,6 +263,16 @@ class Binding {
     const chat = this.chat;
     if (m.type === 'ready') { if (chat) this.bind(chat); }
     else if (m.type === 'send') chat?.send(m.text, { attachments: m.attachments, web: m.web });
+    else if (m.type === 'setClient' && chat) {
+      // From the next message on, this chat works for that client only (or for any, with null). The server enforces it.
+      const pick = this.hub.fleet.clients.find(x => x.id === m.id);
+      const was = chat.meta.client ? chat.meta.client.id : null;
+      chat.meta.client = pick ? { id: pick.id, name: pick.name } : null;
+      chat.post({ type: 'client', client: chat.meta.client });
+      if ((pick ? pick.id : null) !== was) { // in the transcript too, so it's clear which client each part of the chat was for
+        chat.emit({ type: 'clientNote', text: pick ? `Now working for ${pick.name} only` : 'Now working across all clients' });
+      } else this.hub.store.save(chat);
+    }
     else if (m.type === 'setModel') cfg().update('model', m.model || '', vscode.ConfigurationTarget.Global).then(() => this.hub.broadcastState());
     else if (m.type === 'atQuery') this.hub.atItems(m.q || '').then(items => this.webview.postMessage({ type: 'atItems', seq: m.seq, items }));
     else if (m.type === 'pickFiles') this.hub.pickFiles().then(items => items.length && this.webview.postMessage({ type: 'attach', items }));
@@ -294,7 +307,7 @@ const START_GAP_MS = 60000;
 // gets there first and two copies don't fight over the port.
 const DOWN_GRACE_MS = 12000;
 class Fleet {
-  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, signin: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; this.lastStart = 0; this.downSince = 0; this.recheck = null; }
+  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, signin: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; this.lastStart = 0; this.downSince = 0; this.recheck = null; this.clients = []; }
   start() { this.poll(); this.timer = setInterval(() => this.poll(), 20000); }
   stop() { clearInterval(this.timer); clearTimeout(this.recheck); }
   kestrel() { return resolveKestrel(workspaceDir()); }
@@ -316,11 +329,12 @@ class Fleet {
     if (this.key) return Promise.resolve(this.key);
     return new Promise(res => cp.execFile(this.kestrel(), ['apikey'], { timeout: 8000, cwd: workspaceDir() }, (e, out) => { this.key = e ? null : String(out).trim().split('\n').pop(); res(this.key); }));
   }
-  async profilesNow() {
+  profilesNow() { return this.getJson('/v1/profiles'); }
+  async getJson(path) {
     const key = await this.apiKey();
     if (!key) throw new Error('no key');
     return new Promise((res, rej) => {
-      const r = http.get({ host: '127.0.0.1', port: appPort(), path: '/v1/profiles', headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
+      const r = http.get({ host: '127.0.0.1', port: appPort(), path, headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
         let b = ''; resp.on('data', d => { b += d; });
         resp.on('end', () => {
           let body = null; try { body = JSON.parse(b); } catch {}
@@ -341,6 +355,10 @@ class Fleet {
       const live = this.profiles.filter(p => p.running);
       next = { up: true, signin: false, running: live.length, noProxy: live.filter(p => !p.proxy_host).length };
       this.downSince = 0;
+      try { // the agency's clients, for the composer's client picker
+        const cs = (await this.getJson('/v1/clients')).map(c => ({ id: c.id, name: c.name }));
+        if (JSON.stringify(cs) !== JSON.stringify(this.clients)) { this.clients = cs; this.hub.broadcastClients?.(); }
+      } catch {}
     } catch (e) {
       this.profiles = [];
       next = e.signin ? { up: true, signin: true, running: 0, noProxy: 0 } : { up: false, signin: false, running: 0, noProxy: 0 };
@@ -446,6 +464,7 @@ class Hub {
     return (picked || []).filter(p => p.pick).map(p => p.pick());
   }
   broadcastFleet() { for (const b of this.bindings) b.webview.postMessage({ type: 'fleet', ...this.fleet.state }); }
+  broadcastClients() { for (const b of this.bindings) b.webview.postMessage({ type: 'clients', clients: this.fleet.clients }); }
   broadcastState() { for (const b of this.bindings) b.webview.postMessage(uiState(!!b.chat?.running)); }
   titleChanged(chat) { for (const b of chat.views) b.retitle(); this.historyChanged(); }
 

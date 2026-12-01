@@ -160,6 +160,7 @@ class CommitIn(BaseModel):
     templates: list[Reenc] = []
     runners: list[Reenc] = []
     kestrel_setup: Optional[str] = None  # the team's shared Kestrel setup, re-encrypted with the new key
+    client_setups: list[Reenc] = []  # each client's shared setup, re-encrypted with the new key
 
 
 # ---------------------------------------------------------------- app
@@ -197,6 +198,11 @@ class KestrelConfigIn(BaseModel):
     setup: Optional[str] = None  # the team's shared Kestrel setup, sealed by the client (the server can't read it)
     limits: Optional[dict] = None  # plain numbers: the server enforces them
     logging: Optional[dict] = None  # agency logging SOP
+    base_version: int = 0
+
+
+class ClientSetupIn(BaseModel):
+    setup: str  # the client's shared agent setup, sealed by the client app (the server can't read it)
     base_version: int = 0
 
 
@@ -543,7 +549,7 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
 
     # ------------------------------------------------------------ clients
     # Every member sees the team's clients (to file their own sessions under one); owners and admins create, rename and delete them.
-    CCOLS = "id, team_id, name, notes, created"
+    CCOLS = "id, team_id, name, notes, created, setup_version"
 
     def client_row(con, cid: int, user: dict, *roles: str):
         c = con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone()
@@ -594,6 +600,30 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
                 con.execute(f"UPDATE clients SET {','.join(sets)} WHERE id=?", (*vals, cid))
                 audit(con, c["team_id"], user["id"], "client.edited", None, body.name.strip() if body.name else c["name"])
             return dict(con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone())
+
+    # A client's shared agent setup (product, subreddits, template): what its sessions adopt instead of the team's. Sealed with the
+    # team key like the team's setup; the team-wide limits still apply to every client.
+    @app.get("/clients/{cid}/setup")
+    def client_setup(cid: int, user=Depends(current_user)):
+        with db.tx() as con:
+            client_row(con, cid, user)
+            r = con.execute("SELECT setup, setup_version, setup_updated FROM clients WHERE id=?", (cid,)).fetchone()
+            return {"version": r["setup_version"], "setup": r["setup"], "updated": r["setup_updated"]}
+
+    @app.put("/clients/{cid}/setup")
+    def put_client_setup(cid: int, body: ClientSetupIn, x_key_epoch: str = Header(default=""), user=Depends(current_user)):
+        if len(body.setup) > 400_000:
+            raise HTTPException(413, "client setup is too large")
+        with db.tx() as con:
+            c = client_row(con, cid, user, "owner", "admin")
+            not_rotating(con, c["team_id"])
+            check_epoch(con, c["team_id"], x_key_epoch)
+            cur = con.execute("SELECT setup_version FROM clients WHERE id=?", (cid,)).fetchone()["setup_version"]
+            if body.base_version != cur:
+                raise HTTPException(409, f"someone published a newer setup for {c['name']} (version {cur}); pull it first")
+            con.execute("UPDATE clients SET setup=?, setup_version=?, setup_updated=? WHERE id=?", (body.setup, cur + 1, time.time(), cid))
+            audit(con, c["team_id"], user["id"], "client.setup", None, f"{c['name']} version {cur + 1}")
+        return {"version": cur + 1}
 
     @app.delete("/clients/{cid}")
     def delete_client(cid: int, user=Depends(current_user)):
@@ -953,6 +983,9 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             cfg = pcfg(con, tid)
             if cfg["setup"] and not body.kestrel_setup:
                 raise HTTPException(400, "the team's shared agent setup must be re-encrypted")
+            with_setup = {r["id"] for r in con.execute("SELECT id FROM clients WHERE team_id=? AND setup<>''", (tid,))}
+            if {x.id for x in body.client_setups} != with_setup:
+                raise HTTPException(400, "every client's shared agent setup must be re-encrypted")
             mems = {r["user_id"]: r["pubkey"] for r in con.execute(
                 "SELECT u.id user_id, u.pubkey FROM members m JOIN users u ON u.id=m.user_id WHERE m.team_id=?", (tid,))}
             grants = {g.user_id: g.sealed for g in body.grants}
@@ -979,6 +1012,8 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
                 con.execute("UPDATE runners SET secret=? WHERE id=?", (x.payload, x.id))
             if cfg["setup"]:
                 con.execute("UPDATE kestrel_config SET setup=? WHERE team_id=?", (body.kestrel_setup, tid))
+            for x in body.client_setups:
+                con.execute("UPDATE clients SET setup=? WHERE id=? AND team_id=?", (x.payload, x.id, tid))
             con.execute("DELETE FROM team_keys WHERE team_id=?", (tid,))
             con.execute("INSERT INTO team_keys(team_id,user_id,epoch,kind,wrapped) VALUES(?,?,?,?,?)",
                         (tid, user["id"], body.epoch, "vault", body.self_wrapped))

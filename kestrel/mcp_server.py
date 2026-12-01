@@ -37,6 +37,7 @@ server = MCPServer(
 )
 
 SEND_ENABLED = True  # `kestrel mcp --no-send` turns it off: live comments and DMs from the direct tools below are then refused
+CLIENT_SCOPED = False  # `kestrel mcp --client ID`: the standalone profile isn't that client's, so its live sends are refused
 SUB_RE = re.compile(r"^[A-Za-z0-9_]{2,21}$")
 USER_RE = re.compile(r"^[A-Za-z0-9_-]{3,20}$")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
@@ -75,6 +76,11 @@ def _preview_limits(profile_dir: Optional[str], what: str, user: str = "") -> di
 
 def _no_send() -> dict:
     return {"ok": False, "error": "This server was started with --no-send, so live comments and DMs are refused (dry_run=True still works)."}
+
+def _client_scoped() -> dict:
+    return {"ok": False, "error": "This chat works for one client, and the standalone profile isn't one of its sessions. Send from the client's "
+                                  "own sessions instead (send_lead / post_comment). dry_run=True still works."}
+
 
 DEFAULT_PROFILE_DIR = Path("reddit_session_data").resolve()
 
@@ -242,6 +248,8 @@ def post_reddit_comment(thread_url: str, comment_text: str, dry_run: bool = True
         return bad
     if not dry_run and not SEND_ENABLED:
         return _no_send()
+    if not dry_run and CLIENT_SCOPED:
+        return _client_scoped()
     if dry_run:
         return {
             "ok": True,
@@ -380,6 +388,8 @@ def send_reddit_dm(recipient: str, message: str, dry_run: bool = True, profile_d
         return {"ok": False, "error": f"{recipient!r} isn't a Reddit username."}
     if not dry_run and not SEND_ENABLED:
         return _no_send()
+    if not dry_run and CLIENT_SCOPED:
+        return _client_scoped()
     if dry_run:
         return {
             "ok": True,
@@ -578,10 +588,11 @@ def get_proof_screenshot(image_path: str) -> dict:
     }
 
 
-def run(send: bool = True, allow_governor: bool = False, require_proxy: bool = False) -> None:
-    """Mount the orchestrator tools (profiles, fleet, review queue, any op/job) on this server and serve over stdio."""
-    global SEND_ENABLED
+def run(send: bool = True, allow_governor: bool = False, require_proxy: bool = False, client: Optional[int] = None) -> None:
+    """Mount the orchestrator tools (profiles, fleet, review queue, any op/job) on this server and serve over stdio. With `client`,
+    every tool works only on that client's sessions."""
+    global SEND_ENABLED, CLIENT_SCOPED
     from kestrel.mcp import Backend, register
-    SEND_ENABLED = send
-    register(server, Backend(send=send, allow_governor=allow_governor, require_proxy=require_proxy))
+    SEND_ENABLED, CLIENT_SCOPED = send, client is not None
+    register(server, Backend(send=send, allow_governor=allow_governor, require_proxy=require_proxy, client=client))
     server.run(transport="stdio")

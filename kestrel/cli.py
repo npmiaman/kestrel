@@ -248,6 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     mc.add_argument("--allow-governor", action="store_true", help="let Claude change the daily cap, active hours and pacing (off by default)")
     mc.add_argument("--require-proxy", action="store_true", help="refuse to run any job on a profile that isn't confirmed to be on a proxy")
     mc.add_argument("--no-send", action="store_true", help="leave out every tool that contacts people (send_lead, post_comment, dm/full runs)")
+    mc.add_argument("--client", type=int, metavar="ID", help="work only for this client: every tool refuses other clients' sessions")
     sub.add_parser("fetch-browser", help="download the Camoufox browser (~1.3 GB)")
     from .agent.cli import register as register_kestrel
     register_kestrel(sub)
@@ -305,7 +306,7 @@ def main(argv=None) -> None:
     if args.cmd == "mcp":
         try:
             from .mcp_server import run
-            run(send=not args.no_send, allow_governor=args.allow_governor, require_proxy=args.require_proxy)
+            run(send=not args.no_send, allow_governor=args.allow_governor, require_proxy=args.require_proxy, client=args.client)
         except ImportError:
             sys.exit("The MCP server needs its extra:  pip install 'kestrel[mcp]'")
         return

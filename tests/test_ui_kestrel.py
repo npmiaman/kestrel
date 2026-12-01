@@ -114,8 +114,8 @@ def test_panel_renders_every_tab_and_sends_the_right_calls():
         page.click("#pg button:text-is('Team activity')")
         t = text()
         assert "3 DMs" in t and "acct-a" in t and "u/acct_a_reddit" in t and "team_dm_per_day=40" in t and "team setup v2" in t
-        page.click("#pg button:text-is('Pull team setup')")
-        page.click("#pg button:text-is(\"Publish this account's setup to the team\")")
+        page.click("#pg button:text-is('Pull shared setup')")
+        page.click("#pg button:text-is(\"Share this account's setup\")")
         page.click("#pg button:text-is(\"Record this account's past DMs & comments\")")
         b.close()
 

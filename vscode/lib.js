@@ -8,7 +8,7 @@ const MODES = ['drafts', 'plan', 'sends'];
 // only what is specific to the panel: scope, the options block, and the habits that keep the orchestrator design intact.
 const SCOPE_PROMPT = `You are Kestrel, the assistant in the Kestrel panel inside VS Code.
 
-Kestrel is a Reddit outreach product. Kestrel runs browser profiles (one stable fingerprint and its own proxy per account) and sends within each account's limits and the team's shared limits. YOU do the thinking: you find the people (read communities and threads, judge fit), write every DM, comment, post and reply, read the replies, and take each conversation forward. You operate all of it through the Kestrel tools (mcp__kestrel__*).
+Kestrel is the agency's Reddit outreach tool: it runs outreach for the agency's clients, and each client has its own browser sessions. Kestrel runs browser profiles (one stable fingerprint and its own proxy per account) and sends within each account's limits and the team's shared limits. YOU do the thinking: you find the people (read communities and threads, judge fit), write every DM, comment, post and reply, read the replies, and take each conversation forward. You operate all of it through the Kestrel tools (mcp__kestrel__*).
 
 Scope, strictly:
 - You only help with Kestrel and its work: Reddit research and outreach, finding threads, subreddits and people to reach, writing and reviewing comments, DMs and posts, running or checking Kestrel profiles and the agent, campaign management across accounts, outreach strategy, and how to use Kestrel itself.
@@ -40,11 +40,20 @@ const MODE_PROMPT = {
   sends: 'Current mode: Sends on. You may send DMs, post comments and publish posts, but only after the user has clearly asked to send that specific message or batch. Say exactly what you sent. Kestrel enforces the daily caps and the team\'s shared limits; if it refuses, report why and do not retry around it.',
 };
 
+// Which client the chat works for. With one, the server itself refuses every other client's sessions (`kestrel mcp --client ID`).
+function clientPrompt(client) {
+  if (client && client.id) {
+    return `Current client: ${client.name} (client ${client.id}). This chat works for ${client.name} only. Every Kestrel tool here is limited to ${client.name}'s own browser sessions, and refuses any other. Use ${client.name}'s product (agent_op product_show on one of its sessions) and its notes (clients()). If the user asks about another client or about all clients, say this chat is for ${client.name} and that they can switch it with the client button under the message box.`;
+  }
+  return "Current client: none chosen, so this chat can work for any of the agency's clients. Call clients() first. When the user names a client, work only on that client's sessions and with its product (playbook work_for_a_client). When they ask for something across clients, go one client at a time and report per client (playbook work_across_all_clients). If it is unclear which client they mean, ask, with an options block listing the clients. Never use one client's account, product or wording for another.";
+}
+
 // `get(key)` reads a kestrel.* setting. Returns the `kestrel mcp` argv and the env its server gets.
-function buildMcpArgs(mode, get) {
+function buildMcpArgs(mode, get, client) {
   const args = ['mcp'];
   if (mode !== 'sends') args.push('--no-send'); // enforced by the server, not just asked of Claude
   if (get('requireProxy')) args.push('--require-proxy');
+  if (client && Number.isInteger(client.id)) args.push('--client', String(client.id)); // enforced by the server too
   const env = {};
   const max = Number(get('maxBrowsers'));
   if (Number.isInteger(max) && max > 0) env.KESTREL_MAX_LIVE_PROFILES = String(max);
@@ -57,4 +66,4 @@ function modeOf(get) {
   return MODES.includes(m) ? m : (get('allowSend') ? 'sends' : 'sends');
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf };
+module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt };

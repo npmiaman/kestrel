@@ -282,6 +282,22 @@ class Client:
     def delete_client(self, cid: int) -> dict:
         return self.j("DELETE", f"/clients/{cid}")
 
+    def client_setup(self, tid: int, cid: int) -> dict:
+        """{version, setup (decrypted, or None), unreadable}: the client's shared agent setup."""
+        r = self.j("GET", f"/clients/{cid}/setup")
+        setup, unreadable = None, False
+        if r["setup"]:
+            try:
+                setup = self._dec(tid, r["setup"], f"client-setup:{cid}")  # bound to this client: it can't be pasted onto another
+            except Exception:
+                unreadable = True
+        return {"version": r["version"], "setup": setup, "unreadable": unreadable, "updated": r["updated"]}
+
+    def put_client_setup(self, tid: int, cid: int, base_version: int, setup: dict) -> dict:
+        return self._write(tid, lambda: self.j("PUT", f"/clients/{cid}/setup", {"base_version": base_version,
+                                                                                 "setup": self._enc(tid, setup, f"client-setup:{cid}")},
+                                               headers=self._eh(tid)))
+
     # ------------------------------------------------------------ profiles
     def profiles(self, tid: int) -> list:
         return [self._profile(p) for p in self.j("GET", f"/teams/{tid}/profiles")]
@@ -479,11 +495,19 @@ def rotate_team_key(c: "Client", tid: int, log=print) -> dict:
         pcfg = c.j("GET", f"/teams/{tid}/kestrel/config")
         kestrel_setup = (crypto.enc_text(new, crypto.dec_text(old, pcfg["setup"], f"kestrel-setup:{tid}"), f"kestrel-setup:{tid}")
                         if pcfg["setup"] else None)
+        client_setups = []
+        for cl in c.j("GET", f"/teams/{tid}/clients"):
+            if cl.get("setup_version"):
+                raw = c.j("GET", f"/clients/{cl['id']}/setup")["setup"]
+                if raw:
+                    aad = f"client-setup:{cl['id']}:{tid}"
+                    client_setups.append({"id": cl["id"], "payload": crypto.enc_text(new, crypto.dec_text(old, raw, aad), aad)})
         me_id = c.j("GET", "/me")["id"]
         grants = [{"user_id": m["user_id"], "sealed": crypto.b64e(crypto.seal(crypto.b64d(m["pubkey"]), new))}
                   for m in st["members"] if m["user_id"] != me_id and m.get("pubkey")]
         out = c.j("POST", f"/teams/{tid}/rotation/commit", {
             "epoch": epoch, "grants": grants, "templates": tpls, "runners": runs, "kestrel_setup": kestrel_setup,
+            "client_setups": client_setups,
             "self_wrapped": crypto.b64e(crypto.encrypt(c.vault, new, f"teamkey:{tid}:{epoch}"))})
     except BaseException:
         try:

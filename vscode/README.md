@@ -16,6 +16,12 @@ ln -s "$PWD" ~/.vscode/extensions/kestrel.kestrel-vscode-0.6.1   # then: Develop
 ```
 Open with **Cmd+Alt+K** (editor, beside Claude Code) or the pixel-K activity-bar icon (sidebar). Both show the same session. The extension starts the Kestrel app (`kestrel app --no-window`) if it isn't running.
 
+## Clients
+Kestrel runs outreach for the agency's clients, and each client has its own browser sessions (each on its own proxy). Every chat works either for **one client** or for **all clients**:
+- **`/client`** lists the clients; type to narrow it (`/client acme`), Enter picks. `/client all` goes back to all clients. The 💼 button under the message box does the same.
+- With one client chosen, `kestrel mcp` starts with `--client ID`: every tool refuses other clients' sessions, so one client's account is never used for another. The chat shows "Now working for …" where you switched.
+- With all clients, Claude calls `clients()` first, works client by client on each one's own sessions, and reports per client.
+
 ## Modes (Shift+Tab cycles)
 | Mode | What Claude can do |
 |---|---|

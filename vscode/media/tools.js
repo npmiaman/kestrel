@@ -18,8 +18,9 @@
     playbooks: ['📚', () => 'Looking up playbooks', 'read'],
     playbook: ['📖', i => `Playbook: ${n(i.name).replace(/_/g, ' ')}`, 'read'],
     // ---- profiles
+    clients: ['💼', () => 'Listing clients', 'read'],
     profiles: ['🪪', () => 'Listing profiles', 'read'],
-    profile_create: ['➕', i => `Creating profile ${n(i.name)}`, 'setup'],
+    profile_create: ['➕', i => `Creating profile ${n(i.name)}${i.client ? ` for ${n(i.client)}` : ''}`, 'setup'],
     profile_start: ['🚀', i => `Starting ${prof(i)}`, 'setup'],
     profile_stop: ['⏹', i => `Stopping ${prof(i)}`, 'setup'],
     extension_status: ['🧩', () => 'Checking the Kestrel extension', 'read'],

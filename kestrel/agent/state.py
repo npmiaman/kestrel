@@ -61,7 +61,8 @@ class State:
         self.engagements: list[dict] = d.get("engagements", [])  # what people did TO us: replies to our comments/posts, mentions
         self.posted: list[dict] = d.get("posted", [])  # posts the agent submitted
         self.template_undo: str | None = d.get("template_undo")  # the template before the last AI spin
-        self.team_version: int = d.get("team_version", 0)  # the team setup version this account last pulled
+        self.team_version: int = d.get("team_version", 0)  # the shared setup version this account last pulled...
+        self.team_scope: str = d.get("team_scope", "team")  # ...and whose: "team" or "client:<id>"
         self.daily = d.get("daily") or dict(date=_today(), count=0, posts=0, next_dm_at=0.0, paused_until=0.0)
         self.stats = d.get("stats") or dict(scanned=0, leads=0, upvotes=0, dms=0, errors=0, posts=0)
         self.logs: list[dict] = d.get("log", [])
@@ -78,7 +79,7 @@ class State:
         tmp.write_text(json.dumps(dict(
             settings=self.settings, product=self.product, subreddits=self.subreddits, templates=self.templates,
             leads=self.leads, opportunities=self.opportunities, engagements=self.engagements, post_ideas=self.post_ideas, posted=self.posted,
-            template_undo=self.template_undo, team_version=self.team_version, daily=self.daily, stats=self.stats,
+            template_undo=self.template_undo, team_version=self.team_version, team_scope=self.team_scope, daily=self.daily, stats=self.stats,
             contacted=self.contacted, log=self.logs[-300:]), indent=1))
         tmp.replace(self.path)
 
