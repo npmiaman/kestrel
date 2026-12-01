@@ -91,4 +91,12 @@ function liveSnapshot(activity, client, now = Date.now() / 1000) {
   return lines.join('\n');
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine };
+// One line for Claude's brief: how much of the team's to-do list is due today. The list itself comes from the todos() tool.
+function todoLine(todos) {
+  if (!Array.isArray(todos) || !todos.length) return 'To-do list: empty.';
+  const due = todos.filter(t => t.state === 'due'), waiting = todos.filter(t => t.state === 'needs_how');
+  return `To-do list: ${due.length} due today${due.length ? ` (${due.slice(0, 5).map(t => t.title).join('; ')}${due.length > 5 ? '; ...' : ''})` : ''}, `
+    + `${waiting.length} waiting for a how-to. When asked to go through the list, call todos(), do the due ones exactly as their how-to says, and tick each off with todo_done.`;
+}
+
+module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine };

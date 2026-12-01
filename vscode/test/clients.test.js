@@ -89,3 +89,9 @@ test("Claude's brief carries the live picture: who is working on what, and the l
   assert.doesNotMatch(lib.liveSnapshot(act, { id: 1, name: 'Acme' }, now), /beta-1/, 'a chat for one client sees that client');
   assert.match(lib.liveSnapshot(null, null), /not available/);
 });
+
+test("Claude's brief says how much of the to-do list is due", () => {
+  assert.equal(lib.todoLine([]), 'To-do list: empty.');
+  const s = lib.todoLine([{ title: 'Update trackers', state: 'due' }, { title: 'Book calls', state: 'needs_how' }, { title: 'X', state: 'done' }]);
+  assert.match(s, /1 due today \(Update trackers\), 1 waiting for a how-to/); assert.match(s, /todo_done/);
+});

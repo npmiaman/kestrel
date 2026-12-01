@@ -249,6 +249,30 @@ class Backend:
         return {"handled": handled, "free": [t for t in targets if t not in seen],
                 "note": "Only work on the 'free' ones. 'claimed' = another account is on it right now; 'done' = already done."}
 
+    # ---- the to-do list: the team's recurring operations, checked every day ----
+    def todos(self) -> dict:
+        """Every to-do with where it stands today. Only 'due' items are for you to do; 'needs_how' ones nobody has explained yet."""
+        items = self._api("GET", "/todos")
+        if self.client is not None:  # a chat for one client: its own items and the team-wide ones
+            items = [t for t in items if t.get("client_id") in (None, self.client)]
+        slim = [{k: t.get(k) for k in ("id", "title", "how", "every", "client", "state", "done_at", "done_note", "done_by")} for t in items]
+        due = [t for t in slim if t["state"] == "due"]
+        return {"due": due, "all": slim,
+                "note": (f"{len(due)} due today. Do only the due ones, exactly as their 'how' says, then todo_done(id, note) with what you did. "
+                         "Items marked needs_how have no instructions yet: don't guess how to do them; tell the person they're waiting.")}
+
+    def todo_done(self, xid: int, note: str) -> dict:
+        items = {t["id"]: t for t in self._api("GET", "/todos")}
+        t = items.get(int(xid))
+        if t is None:
+            raise RuntimeError(f"No to-do {xid}.")
+        if t.get("state") == "needs_how":
+            raise RuntimeError(f"'{t['title']}' has no how-to yet, so it can't be done: ask the person how they want it done.")
+        if not str(note).strip():
+            raise RuntimeError("Say what you did in the note (one or two lines), so the team can see it.")
+        r = self._api("PATCH", f"/todos/{int(xid)}", {"done": True, "note": str(note).strip()[:2000]})
+        return {"id": r["id"], "title": r["title"], "state": r["state"]}
+
     def check_scope(self, pids: list[int]) -> None:
         """A server started for one client never touches another client's sessions (nor ones outside any client)."""
         if self.client is None or not pids:
@@ -693,7 +717,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -783,6 +807,17 @@ def register(srv, backend: Backend) -> None:
         """Before you queue, write to, or comment on anything: which of these the team already handled or is handling right now.
         kind: dm/lead/reply (targets = usernames) or comment/upvote (targets = thread links) or post (titles). Work only on 'free'."""
         return b.already_handled(kind, targets)
+
+    @tool
+    def todos() -> dict:
+        """The team's to-do list: the recurring operations (daily, weekly, once). Check it at the start of each day. Returns what's due
+        today and every item with its state: due, done, unscheduled, or needs_how (no instructions yet: never guess those)."""
+        return b.todos()
+
+    @tool
+    def todo_done(id: int, note: str) -> dict:
+        """Tick a to-do off once you've done it, with a short note saying what you did. Refused for items that have no how-to yet."""
+        return b.todo_done(id, note)
 
     @tool
     def profiles() -> list[dict]:

@@ -504,7 +504,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.4';
+  const UI_VERSION = '0.7.6';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -712,7 +712,7 @@
   viewBtn.onclick = () => setView(view === 'home' ? 'agent' : 'home');
   const stat = (label, value, sub, tone) => `<div class="dst${tone ? ' ' + tone : ''}"><div class="dsv">${esc(value)}</div><div class="dsl">${esc(label)}</div>${sub ? `<div class="dss">${esc(sub)}</div>` : ''}</div>`;
   const sessState = x => x.doing ? ['pulse', x.doing, ' now'] : x.open_here ? ['dot', 'Open', ' ok'] : x.in_use_by ? ['dot', `${x.in_use_by} is using it`, ''] : !x.proxy ? ['warn', 'No proxy', ' bad'] : ['dot', 'Closed', ' mut'];
-  let dashFlash = '', modalCid = null, modalBusy = false;
+  let dashFlash = '', modalCid = null, modalBusy = false, todoAdding = false, todoAll = false;
   // what the client needs next, in order: sessions, then its product, then the agent
   const clientStatus = c => !c.sessions.length ? ['No proxies', 'warn'] : !c.has_setup ? ['No product', 'warn']
     : c.working ? ['Running', 'live'] : c.open ? [`${c.open} open`, 'ok'] : ['Ready', 'ok'];
@@ -755,6 +755,23 @@
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>No client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
+    // Claude's to-do list: the team's recurring operations. Claude goes through the due ones; "Needs how-to" ones wait for instructions.
+    const todos = d.todos || [], due = todos.filter(t => t.state === 'due');
+    const TODO_TAG = { due: ['Due', 'warn'], done: ['Done', 'ok'], needs_how: ['Needs how-to', 'mut'], unscheduled: ['No schedule', 'mut'] };
+    const EVERY = { daily: 'Daily', weekly: 'Weekly', once: 'Once' };
+    h += `<div class="dh"><span>To-do · Claude does these</span><span class="sp"></span><button class="dl" data-act="todoAdd">${gl('plus', 12)} Add</button></div><div class="dcard dtodo">`;
+    if (due.length) h += `<div class="dtodohead"><span>${esc(plural(due.length, 'thing'))} due today</span><button class="db pri sm" data-act="todoRun">${gl('play', 10)} Do today's list</button></div>`;
+    // due ones first; the rest folds away after a few so a long list doesn't push everything else down
+    const order = { due: 0, done: 1, unscheduled: 2, needs_how: 3 }, sorted = [...todos].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
+    const shownT = todoAll ? sorted : sorted.slice(0, Math.max(5, due.length));
+    h += shownT.map(t => { const [tag, tone] = TODO_TAG[t.state] || ['', '']; const done = t.state === 'done';
+      return `<div class="dtd${done ? ' isdone' : ''}" data-todo="${t.id}"><button class="dtick" data-act="todoTick" data-tid="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}" title="${done ? 'Mark not done' : 'Mark done'}"${t.state === 'needs_how' ? ' disabled' : ''}>${done ? gl('check', 11) : ''}</button>
+        <span class="dtt">${esc(t.title)}${t.client ? ` <span class="dmut">${esc(t.client)}</span>` : ''}${done && t.done_note ? `<span class="dtn">${esc(t.done_note)}</span>` : ''}</span>
+        ${t.every ? `<span class="dside">${esc(EVERY[t.every] || '')}</span>` : ''}<span class="dpill ${tone}">${esc(tag)}</span></div>`; }).join('')
+      || '<div class="drow mut"><span>Nothing on the list yet.</span></div>';
+    if (sorted.length > shownT.length || todoAll && sorted.length > 5) h += `<button class="dl dmore" data-act="todoMore">${todoAll ? 'Show less' : `Show all ${sorted.length}`}</button>`;
+    if (todoAdding) h += `<div class="dtadd"><input id="todoNew" placeholder="What needs doing?" maxlength="200"><button class="db pri sm" data-act="todoSave">Add</button></div>`;
+    h += '</div>';
     h += '<div class="dh"><span>Right now</span></div>';
     const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
       .concat((recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`));
@@ -815,7 +832,16 @@
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
+    else if (act === 'todoMore') { todoAll = !todoAll; renderDash(); }
+    else if (act === 'todoAdd') { todoAdding = true; renderDash(); const i = document.getElementById('todoNew'); if (i) i.focus(); }
+    else if (act === 'todoSave') { const i = document.getElementById('todoNew'); const title = i ? i.value.trim() : ''; if (title) { vscode.postMessage({ type: 'todo', op: 'add', title }); todoAdding = false; } }
+    else if (act === 'todoTick') {
+      const t = (dashData.todos || []).find(x => x.id === Number(b.dataset.tid));
+      if (t) { t.state = t.state === 'done' ? 'due' : 'done'; renderDash(); vscode.postMessage({ type: 'todo', op: t.state === 'done' ? 'done' : 'undo', id: t.id }); }
+    }
+    else if (act === 'todoRun') { pickClient(null); setView('agent'); input.value = "Go through today's to-do list."; input.dispatchEvent(new Event('input')); }
   });
+  dash.addEventListener('keydown', e => { if (e.target.id === 'todoNew' && e.key === 'Enter') { e.preventDefault(); dash.querySelector('[data-act="todoSave"]').click(); } if (e.target.id === 'todoNew' && e.key === 'Escape') { todoAdding = false; renderDash(); } });
   handlers.dashboard = m => { if (m.error) dashErr = m.error; else { dashData = m.data; dashErr = ''; } if (view === 'home') renderDash(); };
   const onActivity = handlers.activity;
   handlers.activity = m => { onActivity(m); if (view === 'home' && dashData) renderDash(); };

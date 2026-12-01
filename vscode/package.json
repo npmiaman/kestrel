@@ -2,7 +2,7 @@
   "name": "kestrel-vscode",
   "displayName": "Kestrel",
   "description": "Claude Code, wired to Kestrel: run Reddit browser profiles and whole outreach campaigns from a chat panel beside Claude Code. Claude finds the people, writes every message, and Kestrel sends within the account and team limits.",
-  "version": "0.7.4",
+  "version": "0.7.6",
   "publisher": "kestrel",
   "license": "UNLICENSED",
   "engines": {

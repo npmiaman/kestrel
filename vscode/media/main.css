@@ -349,3 +349,14 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 #live[hidden],#dtitle[hidden]{display:none}
 
 .mrow .mprev{flex:1;align-self:flex-end;font-size:11px;opacity:.55;padding-bottom:7px}
+
+/* Claude's to-do list on Home */
+.dtodohead{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 0 8px;margin-bottom:4px;border-bottom:1px solid var(--vscode-panel-border)}.dtodohead span{flex:1}
+.dtd{display:flex;align-items:flex-start;gap:9px;padding:5px 0;font-size:12px}.dtd .dtt{flex:1;min-width:0}.dtd.isdone .dtt{opacity:.55;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--vscode-foreground) 40%,transparent)}
+.dtn{display:block;font-size:11px;opacity:.75;text-decoration:none;margin-top:1px}.dtd.isdone .dtn{text-decoration:none}
+.dtick{flex-shrink:0;width:16px;height:16px;margin-top:1px;border-radius:4px;border:1px solid var(--vscode-panel-border);background:none;color:var(--accent);display:grid;place-items:center;padding:0;cursor:pointer}
+.dtick:hover{border-color:var(--accent)}.dtick:disabled{opacity:.35;cursor:default}.dtd.isdone .dtick{background:color-mix(in srgb,var(--accent) 22%,transparent);border-color:transparent}
+.dpill.ok{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.dpill.mut{opacity:.55}
+.dtadd{display:flex;gap:6px;margin-top:6px}.dtadd input{flex:1;font:inherit;font-size:12px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:6px;padding:4px 7px}
+
+.dmore{margin-top:4px;padding:2px 0}

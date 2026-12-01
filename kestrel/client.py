@@ -435,6 +435,18 @@ class Client:
     def kestrel_set_account(self, tid: int, pid: int, username: str) -> dict:
         return self.j("PUT", f"/teams/{tid}/kestrel/accounts/{pid}", {"username": username})
 
+    def todos(self, tid: int) -> list:
+        return self.j("GET", f"/teams/{tid}/todos")
+
+    def add_todo(self, tid: int, title: str, how: str = "", every: str = "", client_id: Optional[int] = None) -> dict:
+        return self.j("POST", f"/teams/{tid}/todos", {"title": title, "how": how, "every": every, "client_id": client_id})
+
+    def edit_todo(self, xid: int, **fields) -> dict:
+        return self.j("PATCH", f"/todos/{xid}", fields)
+
+    def delete_todo(self, xid: int) -> dict:
+        return self.j("DELETE", f"/todos/{xid}")
+
     def kestrel_presence(self, tid: int, pid: int, doing: str, url: str = "") -> dict:
         return self.j("PUT", f"/teams/{tid}/kestrel/presence/{pid}", {"doing": doing, "url": url})
 

@@ -206,6 +206,23 @@ class ClientSetupIn(BaseModel):
     base_version: int = 0
 
 
+class TodoIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    how: str = Field(default="", max_length=8000)  # how to do it; until it's written, the agent leaves the item alone
+    every: str = Field(default="", pattern="^(|daily|weekly|once)$")  # "" = not decided yet
+    client_id: Optional[int] = None
+
+
+class TodoPatch(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    how: Optional[str] = Field(default=None, max_length=8000)
+    every: Optional[str] = Field(default=None, pattern="^(|daily|weekly|once)$")
+    client_id: Optional[int] = None
+    clear_client: bool = False
+    done: Optional[bool] = None  # true: done now (with `note`); false: not done
+    note: str = Field(default="", max_length=2000)
+
+
 class PresenceIn(BaseModel):
     doing: str = Field(default="", max_length=300)  # what the session is doing right now ("" = nothing): its status-bar text, plain
     url: str = Field(default="", max_length=500)
@@ -1255,6 +1272,71 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             need_role(con, tid, user)
             rows = con.execute(q + " ORDER BY id DESC LIMIT ?", (*args, min(limit, 1000))).fetchall()
             return [pev(con, r) for r in rows]
+
+    # ---- the to-do list: the team's recurring operations. The agent reads it every day and ticks items off with a note.
+    def todo_row(con, xid: int, user: dict):
+        t = con.execute("SELECT * FROM todos WHERE id=?", (xid,)).fetchone()
+        if not t or not con.execute("SELECT 1 FROM members WHERE team_id=? AND user_id=?", (t["team_id"], user["id"])).fetchone():
+            raise HTTPException(404, "to-do not found")
+        return t
+
+    def todo_out(con, t) -> dict:
+        d = dict(t)
+        u = con.execute("SELECT email, name FROM users WHERE id=?", (t["done_by"],)).fetchone() if t["done_by"] else None
+        d["done_by"] = (u["name"] or u["email"]) if u else None
+        c = con.execute("SELECT name FROM clients WHERE id=?", (t["client_id"],)).fetchone() if t["client_id"] else None
+        d["client"] = c["name"] if c else None
+        return d
+
+    @app.get("/teams/{tid}/todos")
+    def list_todos(tid: int, user=Depends(current_user)):
+        with db.tx() as con:
+            need_role(con, tid, user)
+            return [todo_out(con, t) for t in con.execute("SELECT * FROM todos WHERE team_id=? ORDER BY position, id", (tid,))]
+
+    @app.post("/teams/{tid}/todos")
+    def add_todo(tid: int, body: TodoIn, user=Depends(current_user)):
+        if not body.title.strip():
+            raise HTTPException(400, "a to-do needs a title")
+        with db.tx() as con:
+            need_role(con, tid, user)
+            check_client(con, tid, body.client_id)
+            pos = con.execute("SELECT COALESCE(MAX(position), 0) + 1 p FROM todos WHERE team_id=?", (tid,)).fetchone()["p"]
+            xid = con.insert("INSERT INTO todos(team_id,client_id,title,how,every,position,created) VALUES(?,?,?,?,?,?,?)",
+                             (tid, body.client_id, body.title.strip(), body.how.strip(), body.every, pos, time.time()))
+            audit(con, tid, user["id"], "todo.added", None, body.title.strip()[:200])
+            return todo_out(con, con.execute("SELECT * FROM todos WHERE id=?", (xid,)).fetchone())
+
+    @app.patch("/todos/{xid}")
+    def edit_todo(xid: int, body: TodoPatch, user=Depends(current_user)):
+        with db.tx() as con:
+            t = todo_row(con, xid, user)
+            sets, vals = [], []
+            for k in ("title", "how", "every"):
+                v = getattr(body, k)
+                if v is not None:
+                    sets.append(f"{k}=?"); vals.append(v.strip())
+            if body.client_id is not None:
+                check_client(con, t["team_id"], body.client_id)
+                sets.append("client_id=?"); vals.append(body.client_id)
+            if body.clear_client:
+                sets.append("client_id=NULL")
+            if body.done is True:
+                sets += ["done_at=?", "done_note=?", "done_by=?"]; vals += [time.time(), body.note.strip(), user["id"]]
+                audit(con, t["team_id"], user["id"], "todo.done", None, (t["title"] + (f": {body.note.strip()}" if body.note.strip() else ""))[:500])
+            elif body.done is False:
+                sets += ["done_at=0", "done_note=''", "done_by=NULL"]
+            if sets:
+                con.execute(f"UPDATE todos SET {','.join(sets)} WHERE id=?", (*vals, xid))
+            return todo_out(con, con.execute("SELECT * FROM todos WHERE id=?", (xid,)).fetchone())
+
+    @app.delete("/todos/{xid}")
+    def delete_todo(xid: int, user=Depends(current_user)):
+        with db.tx() as con:
+            t = todo_row(con, xid, user)
+            con.execute("DELETE FROM todos WHERE id=?", (xid,))
+            audit(con, t["team_id"], user["id"], "todo.deleted", None, t["title"][:200])
+        return {"ok": True}
 
     # ---- live activity: what every session is doing right now, and what the team just did (claims and their outcome)
     PRESENCE_TTL = 90  # a session that hasn't said anything for this long isn't shown as working

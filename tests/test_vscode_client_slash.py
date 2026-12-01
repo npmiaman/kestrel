@@ -292,3 +292,55 @@ def test_a_client_with_no_sessions_has_one_clear_next_step(panel):
     assert card.locator("[data-act='add']").count() == 1 and card.locator("[data-act='run']").count() == 0
     card.locator("[data-act='add']").click()
     assert panel.inner_text("#mtitle") == "Add proxies for Ishit"
+
+
+# ---- Claude's to-do list on Home ----
+def todo_home(panel, todos):
+    panel.click("#view")
+    d = dashboard_data()
+    d["todos"] = todos
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    panel.wait_for_selector(".dtodo")
+
+
+TODOS = [{"id": 1, "title": "Update each client's tracker", "how": "Open the sheet", "every": "daily", "state": "due", "client": None, "done_note": ""},
+         {"id": 2, "title": "Send Monday updates", "how": "Email", "every": "weekly", "state": "done", "client": "Acme", "done_note": "Sent to Acme"},
+         {"id": 3, "title": "Book calls with prospects", "how": "", "every": "", "state": "needs_how", "client": None, "done_note": ""}]
+
+
+def test_the_todo_list_shows_whats_due_done_and_waiting(panel):
+    todo_home(panel, TODOS)
+    text = panel.inner_text(".dtodo")
+    assert "1 thing due today" in text and "Do today's list" in text
+    assert "Update each client's tracker\nDaily\nDue" in text
+    assert "Sent to Acme" in text and "Book calls with prospects\nNeeds how-to" in text
+    assert "Claude does these".lower() in panel.inner_text("#dash").lower()
+    assert panel.is_disabled("[data-todo='3'] .dtick"), "nothing to do until someone says how"
+
+
+def test_ticking_and_adding_go_to_kestrel(panel):
+    todo_home(panel, TODOS)
+    panel.click("[data-todo='1'] .dtick")
+    assert sent(panel, "todo")[-1] == {"type": "todo", "op": "done", "id": 1}
+    assert "isdone" in panel.get_attribute("[data-todo='1']", "class")
+    panel.click("[data-todo='2'] .dtick")
+    assert sent(panel, "todo")[-1] == {"type": "todo", "op": "undo", "id": 2}
+    panel.click(".dh [data-act='todoAdd']")
+    panel.fill("#todoNew", "Send reminders before meetings")
+    panel.press("#todoNew", "Enter")
+    assert sent(panel, "todo")[-1] == {"type": "todo", "op": "add", "title": "Send reminders before meetings"}
+
+
+def test_do_todays_list_asks_claude_in_the_chat(panel):
+    todo_home(panel, TODOS)
+    panel.click("[data-act='todoRun']")
+    assert panel.locator("#log").is_visible() and panel.input_value("#in") == "Go through today's to-do list."
+    assert not sent(panel, "send"), "typed for you, not sent"
+
+
+def test_a_long_todo_list_folds_after_a_few(panel):
+    many = [dict(TODOS[2], id=i, title=f"Item {i}") for i in range(1, 19)]
+    todo_home(panel, many)
+    assert panel.locator(".dtd").count() == 5 and panel.inner_text(".dmore") == "Show all 18"
+    panel.click(".dmore")
+    assert panel.locator(".dtd").count() == 18 and panel.inner_text(".dmore") == "Show less"

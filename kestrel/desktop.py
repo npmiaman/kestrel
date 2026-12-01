@@ -174,6 +174,22 @@ class TemplateIn(BaseModel):
     canvas: str = "noise"
 
 
+def todo_state(t: dict, now: Optional[float] = None) -> str:
+    """Where a to-do stands today, in this computer's time: needs_how (nobody has said how to do it yet: the agent leaves it alone),
+    unscheduled (no daily/weekly/once yet), due, or done (today for daily, this week (from Monday) for weekly, ever for once)."""
+    import datetime as _dt
+    import time as _time
+    now = now if now is not None else _time.time()
+    if not (t.get("how") or "").strip():
+        return "needs_how"
+    every, done = t.get("every") or "", t.get("done_at") or 0
+    if not every:
+        return "unscheduled"
+    today = _dt.datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    since = {"daily": today.timestamp(), "weekly": (today - _dt.timedelta(days=today.weekday())).timestamp(), "once": 0.0}[every]
+    return "done" if done and done >= since else "due"
+
+
 def reddit_signed_in(data_dir: Path) -> Optional[bool]:
     """Is this account's browser signed in to Reddit? Read straight from its saved Firefox cookie store, without opening a browser.
     True/False, or None when this computer has no copy of the account's browser data (or it can't be read).
@@ -592,6 +608,34 @@ def make_app() -> FastAPI:
         c = client()
         return client_bulk(c, team(c), cid, body)
 
+    # ---- the to-do list (the team's recurring operations), for the VS Code panel and Claude
+    def todos_now(c: Client, tid: int) -> list:
+        return [dict(t, state=todo_state(t)) for t in c.todos(tid)]
+
+    @app.get("/v1/todos")
+    def v1_todos():
+        c = client()
+        return todos_now(c, team(c))
+
+    @app.post("/v1/todos")
+    def v1_add_todo(body: dict):
+        c = client()
+        title = str(body.get("title") or "").strip()
+        if not title:
+            raise BadInput("Give the to-do a name.")
+        t = c.add_todo(team(c), title, str(body.get("how") or ""), str(body.get("every") or ""), body.get("client_id") or None)
+        return dict(t, state=todo_state(t))
+
+    @app.patch("/v1/todos/{xid}")
+    def v1_edit_todo(xid: int, body: dict):
+        keep = {k: body[k] for k in ("title", "how", "every", "client_id", "clear_client", "done", "note") if k in body}
+        t = client().edit_todo(xid, **keep)
+        return dict(t, state=todo_state(t))
+
+    @app.delete("/v1/todos/{xid}")
+    def v1_delete_todo(xid: int):
+        return client().delete_todo(xid)
+
     # ---- the VS Code panel's Home: everything at a glance in one call
     @app.get("/v1/dashboard")
     def v1_dashboard():
@@ -625,7 +669,8 @@ def make_app() -> FastAPI:
                 "today": {k: (summary.get("by_kind") or {}).get(k, 0) for k in ("dm", "comment", "post", "reply", "upvote", "lead")},
                 "limits": {k: {"used": used.get(k, 0), "cap": lim.get(key)} for k, key in KINDS.items()},
                 "stuck": summary.get("stuck_claims", 0), "open_now": sum(1 for p in ps if p.get("running_here")),
-                "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"]}
+                "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"],
+                "todos": todos_now(c, tid)}
 
     # ---- live team activity, for the VS Code panel and Claude's tools
     @app.get("/v1/activity")

@@ -143,7 +143,7 @@ class Chat {
       '--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
       '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
       '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
-      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client),
+      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
       '--disable-slash-commands', '--setting-sources', 'local',
       '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
     for (const d of attDirs) args.push('--add-dir', d);
@@ -298,6 +298,12 @@ class Binding {
     }
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
+    else if (m.type === 'todo') { // the Home view's to-do list: add an item, or tick one off / back on (a person ticking it says "done by hand")
+      const f = this.hub.fleet;
+      const call = m.op === 'add' ? f.request('POST', '/v1/todos', { title: String(m.title || '').slice(0, 200) })
+        : f.request('PATCH', `/v1/todos/${Number(m.id)}`, m.op === 'done' ? { done: true, note: 'Done by hand' } : { done: false });
+      call.then(() => this.onMessage({ type: 'dashboard' }), e => this.webview.postMessage({ type: 'dashboard', error: String(e.message || e) }));
+    }
     else if (m.type === 'bulkSessions') { // the Home view's "Add sessions": a proxy list pasted into the panel goes straight to Kestrel
       const body = { proxies: String(m.proxies || ''), name: String(m.name || ''), proxy_name: String(m.proxy_name || '') };
       this.hub.fleet.request('POST', `/v1/clients/${Number(m.cid)}/sessions`, body).then(
@@ -336,6 +342,7 @@ class Fleet {
     if (!this.state.up || this.state.signin) return;
     try {
       const r = await this.getJson(`/v1/activity?after=${Date.now() / 1000 - 7200}&limit=60`);
+      try { this.todos = await this.getJson('/v1/todos'); } catch { /* an older app: no to-do list */ }
       const next = { working: r.working || [], events: (r.events || []).slice(0, 40), at: r.now };
       const same = this.activity && JSON.stringify([next.working, next.events]) === JSON.stringify([this.activity.working, this.activity.events]);
       this.activity = next;
