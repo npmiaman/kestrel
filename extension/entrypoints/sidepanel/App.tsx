@@ -29,9 +29,8 @@ const readTab = (): TabId => {
 };
 
 const Logo = () => (
-  <svg className="logo" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M3 13c3 0 5-2 6-5 1.5 3 4 4 7 4l5-3-2 5c-1 3-4 5-8 5H7l-3 3v-4c-1-1-1-3-1-5z" />
-    <circle cx="16" cy="9" r=".6" fill="currentColor" />
+  <svg className="logo" viewBox="0 0 24 24" aria-hidden="true" shapeRendering="crispEdges">
+    <path fill="currentColor" d="M4.5 1.5h3v3h-3zM16.5 1.5h3v3h-3zM4.5 4.5h3v3h-3zM13.5 4.5h3v3h-3zM4.5 7.5h3v3h-3zM10.5 7.5h3v3h-3zM4.5 10.5h6v3h-6zM4.5 13.5h3v3h-3zM10.5 13.5h3v3h-3zM4.5 16.5h3v3h-3zM13.5 16.5h3v3h-3zM4.5 19.5h3v3h-3zM16.5 19.5h3v3h-3z" />
   </svg>
 );
 const Gear = () => (
