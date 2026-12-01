@@ -298,6 +298,12 @@ class Binding {
     }
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
+    else if (m.type === 'bulkSessions') { // the Home view's "Add sessions": a proxy list pasted into the panel goes straight to Kestrel
+      const body = { proxies: String(m.proxies || ''), name: String(m.name || ''), proxy_name: String(m.proxy_name || '') };
+      this.hub.fleet.request('POST', `/v1/clients/${Number(m.cid)}/sessions`, body).then(
+        r => { this.webview.postMessage({ type: 'bulkResult', ok: true, created: r.created }); this.onMessage({ type: 'dashboard' }); },
+        e => this.webview.postMessage({ type: 'bulkResult', ok: false, error: String(e.message || e) }));
+    }
     else if (m.type === 'dashboard') { // the Home view asks for everything at a glance; it re-asks every few seconds while it's open
       this.hub.fleet.getJson('/v1/dashboard').then(d => this.webview.postMessage({ type: 'dashboard', data: d }),
         e => this.webview.postMessage({ type: 'dashboard', error: e.signin ? 'Sign in to Kestrel to see the dashboard.' : e.code === 'ECONNREFUSED' ? 'The Kestrel app is starting…' : String(e.message || e) }));

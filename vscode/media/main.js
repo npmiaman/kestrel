@@ -57,6 +57,15 @@
     <div id="histPanel" hidden><input id="histQ" placeholder="Search chats…"><div id="histList"></div></div>
     <div id="stale" hidden>Kestrel was updated. Reload the window to finish. <button>Reload window</button></div>
     <div id="dash" hidden role="region" aria-label="Dashboard"></div>
+    <div id="modal" hidden><div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mtitle">
+      <div class="mhd"><span id="mtitle"></span><button class="ib" data-m="close" aria-label="Close">${gl('x', 13)}</button></div>
+      <p class="mp">One browser session per proxy, each with its own identity. Nothing is created until every line checks out, and the list goes to Kestrel, not to the chat.</p>
+      <textarea id="mproxies" rows="7" spellcheck="false" placeholder="1.2.3.4:8080:user:pass&#10;5.6.7.8:8080:user:pass" aria-label="Proxies, one per line"></textarea>
+      <div class="mhint">Any of host:port:user:pass, user:pass@host:port, socks5://user:pass@host:port.</div>
+      <div class="mrow"><label>Session names<input id="mname" maxlength="80"></label><label>Proxy label<input id="mlabel" maxlength="50" placeholder="Optional, e.g. US resi"></label></div>
+      <div id="merr" class="merr" role="alert" hidden></div>
+      <div class="mfoot"><span id="mcount" class="dmut"></span><span class="sp"></span><button class="db" data-m="close">Cancel</button><button class="db pri" id="mgo">Create</button></div>
+    </div></div>
     <div id="log"></div>
     <footer><div class="box"><div id="atts"></div><textarea id="in" rows="1" placeholder="Ask Kestrel… @ for files and folders, @browser: to browse the web"></textarea>
       <div class="bar">
@@ -496,7 +505,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.1';
+  const UI_VERSION = '0.7.2';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -704,51 +713,102 @@
   viewBtn.onclick = () => setView(view === 'home' ? 'agent' : 'home');
   const stat = (label, value, sub, tone) => `<div class="dst${tone ? ' ' + tone : ''}"><div class="dsv">${esc(value)}</div><div class="dsl">${esc(label)}</div>${sub ? `<div class="dss">${esc(sub)}</div>` : ''}</div>`;
   const sessState = x => x.doing ? ['pulse', x.doing, ' now'] : x.open_here ? ['dot', 'Open on this computer', ' ok'] : x.in_use_by ? ['dot', `In use by ${x.in_use_by}`, ''] : !x.proxy ? ['warn', 'No proxy', ' bad'] : ['dot', 'Closed', ' mut'];
+  let dashFlash = '', modalCid = null, modalBusy = false;
+  // what the client needs next, in order: sessions, then its product, then the agent
+  const clientStatus = c => !c.sessions.length ? ['Needs sessions', 'warn'] : !c.has_setup ? ['Needs its product', 'warn']
+    : c.working ? [`${c.working} working`, 'live'] : c.open ? [`${c.open} open`, 'ok'] : ['Ready', 'ok'];
   function renderDash() {
     if (!dashData) { dash.innerHTML = `<div class="dmsg">${dashErr ? esc(dashErr) : 'Loading the dashboard…'}</div>`; return; }
     const d = dashData;
     const working = live ? live.working : d.working, recent = live ? live.events : d.recent;
-    const lim = k => (d.limits[k] && d.limits[k].cap ? `${d.limits[k].used} / ${d.limits[k].cap}` : String(d.today[k] || 0));
-    let h = '<div class="dstats">' + stat('working now', working.length, '', working.length ? 'dlive' : '') + stat('browsers open', `${d.open_now} / ${d.max_open}`)
-      + stat('DMs today', lim('dm'), d.limits.dm && d.limits.dm.cap ? 'of the team limit' : '') + stat('comments today', lim('comment')) + stat('posts today', lim('post')) + '</div>';
+    const used = k => d.limits[k] && d.limits[k].cap ? `${d.limits[k].used}/${d.limits[k].cap}` : String(d.today[k] || 0);
+    const cell = (value, label, hot) => `<div class="dsc${String(value) === '0' ? ' zero' : ''}${hot ? ' hot' : ''}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+    let h = dashFlash ? `<div class="dflash">${gl('check', 13)}<span>${esc(dashFlash)}</span></div>` : '';
+    h += '<div class="dstrip">' + cell(working.length, 'working', working.length > 0) + cell(`${d.open_now}/${d.max_open}`, 'browsers open')
+      + cell(used('dm'), 'DMs today') + cell(used('comment'), 'comments') + cell(used('post'), 'posts') + '</div>';
     const all = d.clients.flatMap(c => c.sessions).concat(d.unfiled);
-    const noProxy = all.filter(x => !x.proxy).length, noSetup = d.clients.filter(c => c.sessions.length && !c.has_setup);
-    const warns = [];
-    if (noProxy) warns.push(`${plural(noProxy, 'session')} without a proxy: Reddit sees this computer's IP.`);
-    if (noSetup.length) warns.push(`No product set up for ${noSetup.map(c => c.name).join(', ')}: set it up before starting the agent.`);
-    if (d.stuck) warns.push(`${plural(d.stuck, 'claim')} stuck for over an hour (a session stopped mid-way).`);
-    h += warns.map(w => `<div class="dwarn">${gl('warn', 13)}<span>${esc(w)}</span></div>`).join('');
+    const noProxy = all.filter(x => !x.proxy).length;
+    if (noProxy) h += `<div class="dwarn">${gl('warn', 13)}<span>${esc(plural(noProxy, 'session'))} without a proxy: Reddit sees this computer's IP.</span></div>`;
+    if (d.stuck) h += `<div class="dwarn">${gl('warn', 13)}<span>${esc(plural(d.stuck, 'claim'))} stuck for over an hour (a session stopped mid-way).</span></div>`;
     h += `<div class="dh"><span>Clients</span><span class="sp"></span><button class="dl" data-act="newClient">${gl('plus', 12)} New client</button></div>`;
-    if (!d.clients.length) h += `<div class="dempty">No clients yet. Add one, then give it browser sessions (one per proxy) in the Kestrel app.<div class="dacts"><button class="db pri" data-act="newClient">${gl('plus', 12)} New client</button><button class="db" data-act="openApp">${gl('ext', 12)} Open Kestrel app</button></div></div>`;
+    if (!d.clients.length) h += `<div class="dempty"><b>No clients yet.</b> Add one, then give it browser sessions from your proxy list.<div class="dacts"><button class="db pri" data-act="newClient">${gl('plus', 12)} New client</button><button class="db" data-act="openApp">${gl('ext', 12)} Open Kestrel app</button></div></div>`;
     for (const c of d.clients) {
-      const open = openCards.has(c.id), t = c.today;
-      const counts = [plural(c.sessions.length, 'session'), c.open ? `${c.open} open` : '', c.working ? `${c.working} working` : ''].filter(Boolean).join(' · ');
-      const today = [t.dms ? plural(t.dms, 'DM') : '', t.comments ? plural(t.comments, 'comment') : '', t.replies ? plural(t.replies, 'reply') : ''].filter(Boolean).join(' · ');
+      const open = openCards.has(c.id), t = c.today, [stText, stTone] = clientStatus(c);
+      const ready = c.sessions.length && c.has_setup;
+      const meta = [plural(c.sessions.length, 'session'), t.dms ? plural(t.dms, 'DM') + ' today' : '', t.comments ? plural(t.comments, 'comment') + ' today' : ''].filter(Boolean).join(' · ');
       h += `<div class="dcard${c.working ? ' busy' : ''}" data-client-card="${esc(c.name)}">
-        <button class="dct" data-act="toggle" data-cid="${c.id}" aria-expanded="${open}">${gl('briefcase', 13)}<b>${esc(c.name)}</b><span class="dcm">${esc(counts)}</span><span class="dchev${open ? ' dopen' : ''}">${gl('chev', 11)}</span></button>
+        <div class="dctop"><button class="dct" data-act="toggle" data-cid="${c.id}" aria-expanded="${open}">${gl('briefcase', 14)}<b>${esc(c.name)}</b>
+          <span class="dpill ${stTone}">${stTone === 'live' ? gl('pulse', 10) : ''}${esc(stText)}</span><span class="sp"></span><span class="dchev${open ? ' dopen' : ''}">${gl('chev', 11)}</span></button></div>
         ${c.notes ? `<div class="dnote">${esc(c.notes)}</div>` : ''}
-        <div class="dtoday">${today ? `Today: ${esc(today)}` : 'Nothing sent today yet.'}</div>
-        ${open ? '' : c.sessions.filter(x => x.doing).map(x => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(x.name)}</b>: ${esc(x.doing)}</span></div>`).join('')}
-        ${open ? c.sessions.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b>${x.proxy_name ? ` <span class="dmut">${esc(x.proxy_name)}</span>` : ''}</span><span class="dside">${esc(txt)}</span></div>`; }).join('') || '<div class="drow mut">No browser sessions yet. Add them in the Kestrel app.</div>' : ''}
-        <div class="dacts"><button class="db pri" data-act="run" data-cid="${c.id}"${c.sessions.length ? '' : ' disabled'}>${gl('play', 11)} Start agent</button><button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button></div>
+        ${ready ? `<div class="dmeta">${esc(meta)}</div>` : `<div class="dsteps">${[
+          [c.sessions.length > 0, c.sessions.length ? plural(c.sessions.length, 'browser session') : 'Add browser sessions, one per proxy', 'add', 'Add sessions'],
+          [!!c.has_setup, c.has_setup ? 'Product set up' : 'Set up what they sell', 'setup', 'Set up'],
+          [false, 'Start the agent', 'run', ''],
+        ].map(([done, txt, act, btn], i, arr) => {
+          const next = !done && arr.slice(0, i).every(x => x[0]);
+          return `<div class="dstep${done ? ' done' : next ? ' next' : ''}"><span class="dnum">${done ? gl('check', 11) : i + 1}</span><span>${esc(txt)}</span>${next && btn ? `<button class="db pri sm" data-act="${act}" data-cid="${c.id}">${esc(btn)}</button>` : ''}</div>`;
+        }).join('')}</div>`}
+        ${open ? '' : c.sessions.filter(x => x.doing).map(x => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(x.name)}</b> ${esc(x.doing)}</span></div>`).join('')}
+        ${open ? `<div class="dsess">${c.sessions.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b>${x.proxy_name ? ` <span class="dmut">${esc(x.proxy_name)}</span>` : ''}</span><span class="dside">${esc(txt)}</span></div>`; }).join('') || '<div class="drow mut"><span>No browser sessions yet.</span></div>'}</div>` : ''}
+        <div class="dacts">${ready ? `<button class="db pri" data-act="run" data-cid="${c.id}">${gl('play', 11)} Start agent</button>` : ''}
+          ${c.sessions.length ? `<button class="db" data-act="add" data-cid="${c.id}">${gl('plus', 11)} Add sessions</button>` : ''}
+          <button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button></div>
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>Not filed under a client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
-    h += '<div class="dh"><span>Live</span></div><div class="dcard">'
-      + (working.length ? working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''}: ${esc(w.doing)}</span></div>`).join('') : `<div class="drow mut">${gl('dot', 9)}<span>Nobody is working right now.</span></div>`)
-      + (recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`).join('')
-      + '</div>';
+    h += '<div class="dh"><span>Live</span></div>';
+    const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
+      .concat((recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`));
+    h += items.length ? `<div class="dcard">${items.join('')}</div>` : `<div class="dquiet">${gl('dot', 8)} Quiet: nobody is working, and nothing happened in the last 2 hours.</div>`;
     dash.innerHTML = h;
   }
+  // ---- "Add sessions": paste the proxy list here; it goes from this panel to Kestrel, never through the chat
+  const modal = document.getElementById('modal'), mprox = document.getElementById('mproxies'), mname = document.getElementById('mname');
+  const mlabel = document.getElementById('mlabel'), merr = document.getElementById('merr'), mgo = document.getElementById('mgo'), mcount = document.getElementById('mcount');
+  const proxyLines = () => mprox.value.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length;
+  function countModal() {
+    const n = proxyLines();
+    mcount.textContent = n ? `${plural(n, 'proxy')} → ${plural(n, 'browser session')}`.replace('proxys', 'proxies') : 'Paste one proxy per line';
+    mgo.disabled = !n || n > 100 || modalBusy;
+    mgo.textContent = modalBusy ? 'Creating…' : n > 100 ? 'At most 100' : n ? `Create ${n}` : 'Create';
+  }
+  function openAdd(c) {
+    modalCid = c.id; modalBusy = false;
+    document.getElementById('mtitle').textContent = `Add browser sessions for ${c.name}`;
+    mprox.value = ''; mname.value = `${c.name} {n}`; mlabel.value = ''; merr.hidden = true;
+    modal.hidden = false; countModal(); mprox.focus();
+  }
+  const closeModal = () => { if (!modalBusy) { modal.hidden = true; modalCid = null; } };
+  mprox.addEventListener('input', () => { merr.hidden = true; countModal(); });
+  modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('[data-m="close"]')) closeModal(); });
+  modal.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeModal(); } });
+  mgo.onclick = () => {
+    if (mgo.disabled || modalCid == null) return;
+    modalBusy = true; countModal();
+    vscode.postMessage({ type: 'bulkSessions', cid: modalCid, proxies: mprox.value, name: mname.value.trim(), proxy_name: mlabel.value.trim() });
+  };
+  handlers.bulkResult = m => {
+    modalBusy = false;
+    if (m.ok) {
+      const c = dashData && dashData.clients.find(x => x.id === modalCid);
+      dashFlash = `Added ${plural(m.created, 'browser session')}${c ? ` to ${c.name}` : ''}.`;
+      if (c) openCards.add(c.id);
+      modal.hidden = true; modalCid = null; renderDash();
+      setTimeout(() => { dashFlash = ''; if (view === 'home') renderDash(); }, 6000);
+    } else { merr.textContent = m.error; merr.hidden = false; countModal(); }
+  };
   dash.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
     const c = dashData && dashData.clients.find(x => x.id === Number(b.dataset.cid));
     const act = b.dataset.act;
     if (act === 'toggle' && c) { openCards.has(c.id) ? openCards.delete(c.id) : openCards.add(c.id); renderDash(); }
-    else if ((act === 'run' || act === 'chat') && c) {
+    else if (act === 'add' && c) openAdd(c);
+    else if ((act === 'run' || act === 'chat' || act === 'setup') && c) {
       pickClient(c.id); setView('agent');
       // the request is typed for you, not sent: you see what Claude will be asked and press Enter
-      if (act === 'run') { input.value = `Start the agent on all of ${c.name}'s sessions (find mode), then tell me what each one is doing.`; input.dispatchEvent(new Event('input')); }
+      const ask = { run: `Start the agent on all of ${c.name}'s sessions (find mode), then tell me what each one is doing.`,
+        setup: `Set up what ${c.name} sells, from their website: ` }[act];
+      if (ask) { input.value = ask; input.dispatchEvent(new Event('input')); input.setSelectionRange(input.value.length, input.value.length); }
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });

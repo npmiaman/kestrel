@@ -189,10 +189,10 @@ def test_the_button_swaps_between_home_and_agent(panel):
 def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
     home(panel)
     text = panel.inner_text("#dash")
-    for want in ("working now", "1 / 2", "browsers open", "3 / 40", "DMs today", "1 session without a proxy", "No product set up for Beta Co",
-                 "B2B SaaS retainer", "Today: 3 DMs · 1 comment", "Acme 1: Messaging u/bob", "Nothing sent today yet.", "Not filed under a client",
-                 "Acme 1 DMed u/alice"):
+    for want in ("1\nworking", "1/2\nbrowsers open", "3/40\nDMs today", "1 session without a proxy", "B2B SaaS retainer",
+                 "2 sessions · 3 DMs today · 1 comment today", "Acme 1 Messaging u/bob", "Not filed under a client", "Acme 1 DMed u/alice"):
         assert want.lower() in text.lower(), want  # section headings are upper-cased by CSS
+    assert panel.inner_text("[data-client-card='Acme'] .dpill") == "1 working"
     assert "Acme 2" not in text  # sessions show once a card is opened
     panel.click("[data-client-card='Acme'] [data-act='toggle']")
     text = panel.inner_text("[data-client-card='Acme']")
@@ -201,6 +201,48 @@ def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
     if (d := __import__("os").environ.get("KESTREL_UX_SHOTS")):
         panel.evaluate("() => document.body.style.cssText = 'background:#1e1e1e;color:#ccc;font-family:system-ui'")
         panel.screenshot(path=f"{d}/vscode-dashboard.png", full_page=True)
+
+
+def test_a_client_that_isnt_ready_shows_whats_next(panel):
+    home(panel)
+    beta = panel.locator("[data-client-card='Beta Co']")
+    assert beta.locator(".dpill").inner_text() == "Needs its product"
+    steps = beta.locator(".dstep").all_inner_texts()
+    assert len(steps) == 3  # sessions, product, agent
+    assert "1 browser session" in steps[0] and "Set up what they sell" in steps[1] and "Start the agent" in steps[2]
+    assert beta.locator(".dstep.next [data-act='setup']").count() == 1 and beta.locator("[data-act='run']").count() == 0
+    beta.locator("[data-act='setup']").click()
+    assert panel.input_value("#in") == "Set up what Beta Co sells, from their website: " and not sent(panel, "send")
+
+
+def test_add_sessions_from_a_proxy_list_goes_to_kestrel_not_the_chat(panel):
+    home(panel)
+    panel.click("[data-client-card='Beta Co'] [data-act='add']")
+    assert panel.locator("#modal").is_visible() and panel.inner_text("#mtitle") == "Add browser sessions for Beta Co"
+    assert panel.input_value("#mname") == "Beta Co {n}" and panel.is_disabled("#mgo")
+    panel.fill("#mproxies", "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p")
+    assert panel.inner_text("#mcount") == "2 proxies → 2 browser sessions" and panel.inner_text("#mgo") == "Create 2"
+    panel.fill("#mlabel", "US resi")
+    panel.click("#mgo")
+    assert sent(panel, "bulkSessions") == [{"type": "bulkSessions", "cid": 2, "proxies": "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p", "name": "Beta Co {n}", "proxy_name": "US resi"}]
+    assert not sent(panel, "send"), "proxy credentials never go to Claude"
+    panel.evaluate("() => window.postMessage({ type: 'bulkResult', ok: false, error: 'Line 2 repeats line 1: each session needs its own proxy.' }, '*')")
+    panel.wait_for_selector("#merr:has-text('Line 2 repeats line 1')")
+    assert panel.locator("#modal").is_visible() and not panel.is_disabled("#mgo")  # fix the list and try again
+    panel.click("#mgo")
+    panel.evaluate("() => window.postMessage({ type: 'bulkResult', ok: true, created: 2 }, '*')")
+    panel.wait_for_selector("#modal", state="hidden")
+    assert "Added 2 browser sessions to Beta Co." in panel.inner_text("#dash")
+
+
+def test_the_add_dialog_closes_with_escape_or_cancel(panel):
+    home(panel)
+    panel.click("[data-client-card='Acme'] [data-act='add']")
+    panel.keyboard.press("Escape")
+    assert panel.locator("#modal").is_hidden()
+    panel.click("[data-client-card='Acme'] [data-act='add']")
+    panel.click(".mfoot [data-m='close']")
+    assert panel.locator("#modal").is_hidden()
 
 
 def test_start_agent_switches_to_the_chat_for_that_client_with_the_request_typed(panel):
@@ -235,3 +277,16 @@ def test_an_error_shows_in_place_of_the_dashboard(panel):
 
 def test_the_live_chip_stays_hidden_until_there_is_activity(panel):
     assert panel.locator("#live").is_hidden()
+
+
+def test_a_client_with_no_sessions_has_one_clear_next_step(panel):
+    panel.click("#view")
+    d = dashboard_data()
+    d["clients"] = [dict(d["clients"][1], name="Ishit", id=3, sessions=[])]
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    card = panel.locator("[data-client-card='Ishit']")
+    card.wait_for()
+    assert card.locator(".dpill").inner_text() == "Needs sessions"
+    assert card.locator("[data-act='add']").count() == 1 and card.locator("[data-act='run']").count() == 0
+    card.locator("[data-act='add']").click()
+    assert panel.inner_text("#mtitle") == "Add browser sessions for Ishit"
