@@ -1,0 +1,193 @@
+{
+  "name": "kestrel-vscode",
+  "displayName": "Kestrel",
+  "description": "Claude Code, wired to Kestrel: run Reddit browser profiles and whole outreach campaigns from a chat panel beside Claude Code. Claude finds the people, writes every message, and Kestrel sends within the account and team limits.",
+  "version": "0.6.1",
+  "publisher": "kestrel",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onUri",
+    "onStartupFinished",
+    "onWebviewPanel:kestrel.panel"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "kestrel.open",
+        "title": "Kestrel: Open Chat Beside Editor",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "kestrel.newTab",
+        "title": "Kestrel: New Session",
+        "icon": {
+          "light": "media/kestrel-light.svg",
+          "dark": "media/kestrel-dark.svg"
+        }
+      },
+      {
+        "command": "kestrel.newChat",
+        "title": "Kestrel: New Chat",
+        "icon": "$(add)"
+      },
+      {
+        "command": "kestrel.history",
+        "title": "Kestrel: Chat History…",
+        "icon": "$(history)"
+      },
+      {
+        "command": "kestrel.resume",
+        "title": "Kestrel: Resume Last Chat"
+      },
+      {
+        "command": "kestrel.stop",
+        "title": "Kestrel: Stop Current Run",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "kestrel.stopAgents",
+        "title": "Kestrel: Stop All Agents",
+        "icon": "$(debug-stop)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "kestrel.open",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p"
+      },
+      {
+        "command": "kestrel.newTab",
+        "key": "ctrl+alt+shift+p",
+        "mac": "cmd+alt+shift+p"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "kestrel",
+          "title": "Kestrel",
+          "icon": "media/kestrel.svg"
+        }
+      ]
+    },
+    "views": {
+      "kestrel": [
+        {
+          "type": "webview",
+          "id": "kestrel.chat",
+          "name": "Chat"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "kestrel.history",
+          "when": "view == kestrel.chat",
+          "group": "navigation@0"
+        },
+        {
+          "command": "kestrel.newChat",
+          "when": "view == kestrel.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "kestrel.open",
+          "when": "view == kestrel.chat",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "kestrel.newTab",
+          "group": "navigation@-100"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Kestrel",
+      "properties": {
+        "kestrel.command": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `kestrel` executable. Empty = <workspace>/.venv/bin/kestrel, then `kestrel` on PATH."
+        },
+        "kestrel.claudePath": {
+          "type": "string",
+          "default": "claude",
+          "description": "Path to the Claude Code CLI."
+        },
+        "kestrel.allowSend": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let Claude send real comments and DMs. Off = Kestrel MCP starts with --no-send (read and draft only).",
+          "deprecationMessage": "Use kestrel.mode instead."
+        },
+        "kestrel.showThinking": {
+          "type": "boolean",
+          "default": true,
+          "description": "Stream Claude's reasoning summary into the panel (claude --thinking-display summarized)."
+        },
+        "kestrel.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model alias or id passed to claude --model. Empty = your Claude Code default."
+        },
+        "kestrel.permissionMode": {
+          "type": "string",
+          "default": "acceptEdits",
+          "enum": [
+            "default",
+            "acceptEdits",
+            "plan",
+            "bypassPermissions"
+          ],
+          "description": "Claude Code permission mode for non-Kestrel tools. Kestrel's own tools are always pre-approved."
+        },
+        "kestrel.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra args appended to the claude command."
+        },
+        "kestrel.mode": {
+          "type": "string",
+          "enum": [
+            "drafts",
+            "plan",
+            "sends"
+          ],
+          "default": "sends",
+          "enumDescriptions": [
+            "Claude reads and drafts; the send tools aren't available and nothing is posted.",
+            "Claude explores and presents a plan; no actions, nothing posted.",
+            "Claude can send DMs, post comments and publish posts, only when you ask for that message or batch. The caps and the team's shared limits still apply."
+          ],
+          "description": "What Claude may do in Kestrel chats. Shift+Tab in the chat box cycles it. Drafts and Plan start the server with --no-send, which it enforces itself."
+        },
+        "kestrel.requireProxy": {
+          "type": "boolean",
+          "default": false,
+          "description": "Refuse to run anything on a profile that isn't confirmed to be on a proxy (starts the server with --require-proxy). Off: Claude checks the proxy and asks you."
+        },
+        "kestrel.maxBrowsers": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "How many Loft browsers may run at once (your plan's allowance). 0 = use the app's value (default 2)."
+        }
+      }
+    }
+  }
+}

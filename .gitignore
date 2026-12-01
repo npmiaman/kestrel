@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.kestrelprofile
+
+dist/
+
+# built Next.js UI (made by `npm run build` in web/)
+kestrel/web_ui/
+
+# local test session profiles and artifacts
+/reddit_session_data/
+*.png
+/test_*.py
+/warmup_*.py
+/browse_*.py
+/continue_*.py
+/launch_*.py

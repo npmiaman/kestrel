@@ -1,0 +1,185 @@
+"""Adding and editing an account: just a name and real proxy settings (type, host, port, username, password, a name for it, and a
+Test proxy button). No Add many, no start page, tags or notes in the forms.
+
+Run:  uv run pytest tests/test_account_dialogs.py   (UI part needs `cd web && npm run build` first)
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+import kestrel.client as lc
+import kestrel.engine as le
+from kestrel.cli import parse_proxy
+from kestrel.desktop import make_app
+from tests.conftest import FP
+from tests.ux_harness import FakeApi, browser, needs_ui, open_ui, profile, state  # noqa: F401
+
+
+# ---------------------------------------------------------------- backend
+def test_proxy_credentials_are_url_decoded():
+    assert parse_proxy("http://us%40er:p%40ss%3Aword@1.2.3.4:3128") == {"server": "http://1.2.3.4:3128", "username": "us@er", "password": "p@ss:word"}
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch, server):
+    monkeypatch.setattr(lc, "HOME", tmp_path / "home")
+    monkeypatch.setattr(lc, "CONFIG", tmp_path / "home" / "config.json")
+    monkeypatch.setattr(le, "PROFILES", tmp_path / "home" / "profiles")
+    monkeypatch.setattr(le, "new_fingerprint", lambda os_name="windows": dict(FP, os=os_name))
+    t = TestClient(make_app(), base_url="http://127.0.0.1")
+    t.headers["X-Kestrel"] = "1"
+    return t
+
+
+def test_proxy_test_endpoint(app, monkeypatch):
+    seen = []
+    monkeypatch.setattr(le, "check_proxy", lambda p, timeout=15, samples=3: (seen.append(p), {"ok": True, "ip": "5.6.7.8", "ms": 321, "stable": True})[1])
+    r = app.post("/api/proxy/test", json={"proxy": "socks5://u:p%40w@9.9.9.9:1080"}).json()
+    assert r == {"ok": True, "ip": "5.6.7.8", "ms": 321, "stable": True}
+    assert seen == [{"server": "socks5://9.9.9.9:1080", "username": "u", "password": "p@w"}]
+    monkeypatch.setattr(le, "check_proxy", lambda p, timeout=15, samples=3: {"ok": False, "error": "https://api.ipify.org: ConnectError: [Errno 61] Connection refused"})
+    r = app.post("/api/proxy/test", json={"proxy": "http://9.9.9.9:1"}).json()
+    assert r["ok"] is False and "Couldn't connect" in r["error"] and "Errno" not in r["error"]
+    assert app.post("/api/proxy/test", json={"proxy": "not a proxy"}).status_code == 400
+
+
+# ---------------------------------------------------------------- the dialogs
+@needs_ui
+def test_no_add_many(browser):
+    page = open_ui(browser, FakeApi(state()))
+    page.wait_for_selector("main button:has-text('Add account')")
+    assert page.locator("main button:has-text('Add many')").count() == 0
+
+
+@needs_ui
+def test_add_account_has_name_and_proxy_settings_only(browser):
+    api = FakeApi(state())
+    api.routes[r"POST /proxy/test"] = {"ok": True, "ip": "5.6.7.8", "ms": 321, "stable": True}
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    dlg = page.inner_text("[role=dialog]")
+    for gone in ("Start page", "Tags", "Notes"):
+        assert gone not in dlg, f"{gone} was removed on request"
+    page.fill("#n_name", "Main")
+    page.select_option("#px_type", "socks5")
+    page.fill("#px_host", "1.2.3.4")
+    page.fill("#px_port", "1080")
+    page.fill("#px_user", "us@er")
+    page.fill("#px_pass", "p@ss")
+    page.fill("#px_name", "US home")
+    page.click("[role=dialog] button:text-is('Test proxy')")
+    page.wait_for_selector("[role=dialog] >> text=Working")
+    assert "5.6.7.8" in page.inner_text("[role=dialog]")
+    assert api.called("POST", "/proxy/test") == [{"proxy": "socks5://us%40er:p%40ss@1.2.3.4:1080"}]
+    page.click("#n_go")
+    page.wait_for_timeout(400)
+    body = api.called("POST", "/profiles")[0]
+    assert body["proxy"] == "socks5://us%40er:p%40ss@1.2.3.4:1080" and body["proxy_name"] == "US home"
+    assert body["start_url"] == "https://www.reddit.com/login", "new accounts open on Reddit's sign-in"
+    assert "notes" not in body and "tags" not in body
+
+
+@needs_ui
+def test_pasting_a_proxy_url_fills_the_fields(browser):
+    page = open_ui(browser, FakeApi(state()))
+    page.click("main button:has-text('Add account')")
+    page.fill("#px_host", "http://bob:secret@10.0.0.5:8080")
+    page.wait_for_timeout(100)
+    assert (page.input_value("#px_type"), page.input_value("#px_host"), page.input_value("#px_port"), page.input_value("#px_user"), page.input_value("#px_pass")) == \
+        ("http", "10.0.0.5", "8080", "bob", "secret")
+
+
+@needs_ui
+def test_test_proxy_failure_is_plain(browser):
+    api = FakeApi(state())
+    api.routes[r"POST /proxy/test"] = {"ok": False, "error": "Couldn't connect through this proxy. Check the host, port, username and password."}
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    page.fill("#px_host", "1.2.3.4")
+    page.fill("#px_port", "1")
+    page.click("[role=dialog] button:text-is('Test proxy')")
+    page.wait_for_selector("[role=dialog] >> text=Couldn't connect through this proxy")
+
+
+@needs_ui
+def test_edit_has_no_start_page_tags_or_notes_and_keeps_an_untouched_proxy(browser):
+    api = FakeApi(state(profiles=[profile(1, "Alpha", proxy={"server": "http://8.8.8.8:8080", "name": "Office"})]))
+    api.routes[r"GET /profiles/1/proxy"] = {"proxy": "http://u:p@8.8.8.8:8080", "name": "Office"}
+    page = open_ui(browser, api)
+    page.click("button[aria-label='More for Alpha']")
+    page.click("[role=menuitem]:text-is('Edit')")
+    page.wait_for_function("document.querySelector('#px_host')?.value === '8.8.8.8'")
+    dlg = page.inner_text("[role=dialog]")
+    for gone in ("Start page", "Tags", "Notes"):
+        assert gone not in dlg
+    assert page.input_value("#px_user") == "u" and page.input_value("#px_name") == "Office"
+    page.fill("#e_name", "Alpha 2")
+    page.click("[role=dialog] button[type=submit]")
+    page.wait_for_timeout(400)
+    assert api.called("PATCH", "/profiles/1") == [{"name": "Alpha 2"}], "an untouched proxy isn't sent, and canvas isn't a setting any more"
+
+
+@needs_ui
+def test_no_identity_options_anywhere_each_account_gets_its_own_automatically(browser):
+    api = FakeApi(state())
+    api.st["host_os"] = "macos"
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    dlg = page.inner_text("[role=dialog]")
+    for gone in ("Canvas", "Advanced", "Operating system", "OS fingerprint", "Noise"):
+        assert gone not in dlg, gone
+    assert page.locator("[role=dialog] details").count() == 0 and page.locator("#n_canvas").count() == 0
+    page.fill("#n_name", "Main")
+    page.click("#n_go")
+    page.wait_for_timeout(400)
+    body = api.called("POST", "/profiles")[0]
+    assert (body["os"], body["canvas"]) == ("macos", "real"), "always this computer's setup; nothing for the person to choose"
+
+
+@needs_ui
+def test_there_are_no_templates_in_the_dashboard(browser):
+    api = FakeApi(state())
+    api.st["templates"] = [dict(id=7, name="EU accounts", settings=dict(proxy="http://u:p@1.2.3.4:80"))]  # an old one from the CLI
+    page = open_ui(browser, api, hash="team", width=1280)
+    page.wait_for_selector("main [role=tab]")
+    assert "Templates" not in page.inner_text("main [role=tablist]")
+    page.click("nav[aria-label='Pages'] button:has-text('Accounts')")
+    page.click("main button:has-text('Add account')")
+    assert "Template" not in page.inner_text("[role=dialog]"), "no template picker, even if the team has old templates"
+
+
+@needs_ui
+def test_add_account_asks_for_the_extension_first_then_shows_the_form(browser):
+    api = FakeApi(state())
+    installed = {"v": False}
+    api.routes[r"GET /extension"] = lambda b, m: {"installed": installed["v"], "version": None, "can_install": True}
+    def install(b, m):
+        installed["v"] = True
+        return {"installed": True, "version": "9.9.9", "can_install": True}
+    api.routes[r"POST /extension/install"] = install
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    page.wait_for_selector("#ext_gate")
+    assert page.locator("#n_name").count() == 0, "no account form before the extension is installed"
+    page.click("#ext_install")
+    page.wait_for_selector("#n_name")
+    assert api.called("POST", "/extension/install") == [None] and page.locator("#ext_gate").count() == 0
+
+
+@needs_ui
+def test_an_unreadable_extension_answer_never_locks_the_form(browser):
+    api = FakeApi(state())
+    api.routes[r"GET /extension"] = {"ok": True}  # no `installed` field at all
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    page.wait_for_selector("#n_name")
+    assert page.locator("#ext_gate").count() == 0
+
+
+@needs_ui
+def test_the_form_is_not_blocked_when_the_extension_isnt_required(browser):
+    api = FakeApi(state())
+    api.routes[r"GET /extension"] = {"installed": False, "required": False, "can_install": True}
+    page = open_ui(browser, api)
+    page.click("main button:has-text('Add account')")
+    page.wait_for_selector("#n_name")
+    assert page.locator("#ext_gate").count() == 0
