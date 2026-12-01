@@ -18,7 +18,7 @@ import os
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-MAGIC = b"LFT1"
+MAGIC = b"KST1"
 
 
 def new_key() -> bytes:
@@ -76,7 +76,7 @@ def new_keypair() -> tuple[bytes, bytes]:
 def _seal_key(shared: bytes, eph_pub: bytes, recipient_pub: bytes) -> bytes:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=eph_pub + recipient_pub, info=b"loft-seal-v1").derive(shared)
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=eph_pub + recipient_pub, info=b"kestrel-seal-v1").derive(shared)
 
 
 def seal(recipient_pub: bytes, data: bytes) -> bytes:

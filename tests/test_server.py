@@ -355,7 +355,7 @@ def test_team_backup_restore_roundtrip(mk):
     owner.add_template(tid, "tpl", {"os": "windows"})
 
     blob = export_team(owner, tid, "backup pass", log=lambda m: None)
-    assert blob[:4] == b"LFTT" and b"A-SESSION" not in blob and b"PW" not in blob
+    assert blob[:4] == b"KSTT" and b"A-SESSION" not in blob and b"PW" not in blob
 
     dest = owner.create_team("Restored")["id"]
     with pytest.raises(KestrelError, match="wrong passphrase"):

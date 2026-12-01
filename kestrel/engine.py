@@ -743,14 +743,14 @@ def export_cookies(client: Client, pid: int, **kw) -> list[dict]:
 
 
 # ---------------------------------------------------------------- bundles (export / import)
-BUNDLE_MAGIC = b"LFTB"
+BUNDLE_MAGIC = b"KSTB"
 
 
 def export_bundle(client: Client, pid: int, passphrase: Optional[str] = None) -> bytes:
     """A portable .kestrelprofile: settings, fingerprint, proxy and the latest browser data."""
     info = client.launch_info(pid)
     _, data = client.download(pid, tid=info["team_id"])
-    manifest = {"format": "loft-profile/1", "name": info["name"], "os": info["os"], "notes": info["notes"],
+    manifest = {"format": "kestrel-profile/1", "name": info["name"], "os": info["os"], "notes": info["notes"],
                 "tags": info["tags"], "start_url": info["start_url"], "fingerprint": info["fingerprint"],
                 "proxy": info.get("proxy")}
     buf = io.BytesIO()
@@ -777,7 +777,7 @@ def import_bundle(client: Client, tid: int, blob: bytes, passphrase: Optional[st
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         m = json.loads(z.read("manifest.json"))
         data = z.read("data.zip") if "data.zip" in z.namelist() else None
-    if m.get("format") != "loft-profile/1":
+    if m.get("format") != "kestrel-profile/1":
         raise KestrelError(400, "not a Kestrel profile bundle")
     p = client.create_profile(tid, name=name or m["name"], os=m["os"], notes=m.get("notes", ""),
                               tags=m.get("tags", []), start_url=m.get("start_url", ""),
@@ -792,7 +792,7 @@ def import_bundle(client: Client, tid: int, blob: bytes, passphrase: Optional[st
 
 
 # ---------------------------------------------------------------- team backup
-BACKUP_MAGIC = b"LFTT"
+BACKUP_MAGIC = b"KSTT"
 
 
 def export_team(client: Client, tid: int, passphrase: str, log: Callable[[str], None] = print) -> bytes:
@@ -817,7 +817,7 @@ def export_team(client: Client, tid: int, passphrase: str, log: Callable[[str], 
                     z.writestr(f"profiles/{p['id']}/data.zip", data)
             log(f"backed up profile {i}/{len(profiles)}: {info['name']}")
         z.writestr("templates.json", json.dumps(client.templates(tid)))
-        z.writestr("backup.json", json.dumps({"format": "loft-team/1", "profiles": len(profiles),
+        z.writestr("backup.json", json.dumps({"format": "kestrel-team/1", "profiles": len(profiles),
                                               "at": __import__("time").time()}))
     salt = os.urandom(16)
     return BACKUP_MAGIC + salt + crypto.encrypt(crypto.passphrase_key(passphrase, salt), buf.getvalue(), "backup")

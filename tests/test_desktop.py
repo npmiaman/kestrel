@@ -124,7 +124,7 @@ def test_dashboard_backup_restore_via_app(app):
     assert pv["profiles"] == 1 and pv["running"] == []
     # backup -> restore into a second team through the desktop API
     blob = t.post("/api/backup", json={"passphrase": "pw"}).content
-    assert blob[:4] == b"LFTT"
+    assert blob[:4] == b"KSTT"
     t.post("/api/teams", json={"name": "T2"})
     import base64
     out = t.post("/api/restore", json={"data": base64.b64encode(blob).decode(), "passphrase": "pw"}).json()

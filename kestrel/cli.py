@@ -357,7 +357,7 @@ def main(argv=None) -> None:
         from .engine import import_bundle
         tid = _team(c, cfg, args.team)
         blob = Path(args.file).read_bytes()
-        pw = getpass.getpass("bundle passphrase (empty if none): ") if blob[:4] == b"LFTB" else None
+        pw = getpass.getpass("bundle passphrase (empty if none): ") if blob[:4] == b"KSTB" else None
         p = import_bundle(c, tid, blob, pw, args.name)
         print(f"imported as profile {p['id']}: {p['name']} (v{p['version']})")
         return
