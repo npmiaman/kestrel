@@ -22,8 +22,11 @@ a = Analysis(["../kestrel/__main__.py"], pathex=[".."], datas=datas, binaries=bi
                                      "kestrel.agent.agent", "kestrel.agent.ops", "kestrel.agent.rotate", "kestrel.agent.runner"],
              excludes=["tkinter", "matplotlib", "pytest"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Kestrel", console=sys.platform.startswith("linux"))
+# The pixel K (regenerate with `python3 packaging/make_icons.py`). Windows uses the .ico; macOS the .icns on the .app bundle.
+ICONS = os.path.join(SPECPATH, "icons")
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Kestrel", console=sys.platform.startswith("linux"),
+          icon=os.path.join(ICONS, "kestrel.icns" if sys.platform == "darwin" else "kestrel.ico"))
 coll = COLLECT(exe, a.binaries, a.datas, name="Kestrel")
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="Kestrel.app", bundle_identifier="app.kestrel.desktop",
+    app = BUNDLE(coll, name="Kestrel.app", bundle_identifier="app.kestrel.desktop", icon=os.path.join(ICONS, "kestrel.icns"),
                  info_plist={"NSHighResolutionCapable": True, "LSMinimumSystemVersion": "12.0"})
