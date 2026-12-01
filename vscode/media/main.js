@@ -22,7 +22,7 @@
     target: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5"/>',
     pulse: '<path d="M1.5 8h3l1.5-4 3 8 1.5-4h4"/>',
     home: '<path d="M2.5 7.5L8 3l5.5 4.5"/><path d="M4 6.5V13h3v-3.5h2V13h3V6.5"/>',
-    k: '<path fill="currentColor" stroke="none" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/>',
+    k: '<path fill="currentColor" stroke="none" shape-rendering="crispEdges" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/>',
     play: '<path d="M5 3.5l7.5 4.5L5 12.5z"/>',
     plus: '<path d="M8 3v10M3 8h10"/>',
     warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.2"/>',
@@ -505,7 +505,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.8';
+  const UI_VERSION = '0.7.9';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -697,7 +697,7 @@
     view = v === 'home' ? 'home' : 'agent';
     vscode.setState({ ...(vscode.getState() || {}), view });
     const home = view === 'home';
-    viewBtn.innerHTML = home ? `${gl('k', 12)}<span>Agent</span>` : `${gl('home', 13)}<span>Home</span>`;
+    viewBtn.innerHTML = home ? `${gl('k', 16)}<span>Agent</span>` : `${gl('home', 13)}<span>Home</span>`;
     viewBtn.title = home ? 'Back to the agent chat' : 'Dashboard: your clients, their sessions and what the team is doing';
     viewBtn.setAttribute('aria-label', home ? 'Agent' : 'Home');
     dash.hidden = !home; log.hidden = home; footer.hidden = home;

@@ -107,7 +107,7 @@ export class GhostCursor {
     this.root.innerHTML = `
       <style>${CSS}</style>
       <div class="cur"><svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2 L2 21 L7.2 16.4 L10.6 24 L14 22.5 L10.7 15 L18 15 Z" fill="var(--p-navy)" stroke="var(--p-white)" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="chip">Kestrel</span></div>
-      <div class="hud" role="status" aria-live="polite"><svg class="i" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/></svg><span class="t"></span><span class="k">Esc to stop</span><button type="button" aria-label="Stop Kestrel">Stop</button></div>`;
+      <div class="hud" role="status" aria-live="polite"><svg class="i" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/></svg><span class="t"></span><span class="k">Esc to stop</span><button type="button" aria-label="Stop Kestrel">Stop</button></div>`;
     this.cur = this.root.querySelector('.cur') as HTMLElement;
     this.hudEl = this.root.querySelector('.hud') as HTMLElement;
     this.hudText = this.root.querySelector('.t') as HTMLElement;

@@ -2,7 +2,9 @@
 @font-face{font-family:'IBM Plex Mono';src:url('plexmono-500.woff2') format('woff2');font-weight:500;font-style:normal}
 @font-face{font-family:'IBM Plex Mono';src:url('plexmono-600.woff2') format('woff2');font-weight:600;font-style:normal}
 :root{--serif:'IBM Plex Mono',ui-monospace,Menlo,monospace}
-:root{--accent:#ffffff;--accent-dim:color-mix(in srgb,#ffffff 14%,transparent)}
+:root{--accent:#ffffff;--on-accent:#111111;--accent-dim:color-mix(in srgb,#ffffff 14%,transparent)}
+/* light themes: white on white disappears, so the accent flips to ink (VS Code puts these classes on <body>) */
+body.vscode-light,body.vscode-high-contrast-light{--accent:#1f1f1f;--on-accent:#ffffff;--accent-dim:color-mix(in srgb,#1f1f1f 10%,transparent)}
 *{box-sizing:border-box}
 body{margin:0;padding:0;font-family:var(--serif);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-sideBar-background,var(--vscode-editor-background))}
 #app{display:flex;flex-direction:column;height:100vh}
@@ -41,7 +43,7 @@ footer{padding:10px 12px;border-top:1px solid var(--vscode-panel-border)}
 .box{display:flex;flex-direction:column;gap:6px;background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:10px;padding:6px 8px}
 .box:focus-within{border-color:var(--accent)}
 textarea{font-family:var(--serif);resize:none;background:transparent;border:0;outline:0;color:var(--vscode-input-foreground);font:inherit;max-height:160px;min-height:22px}
-.go{border:0;border-radius:6px;width:28px;height:28px;cursor:pointer;background:var(--accent);color:#111111;font-weight:700}.go.stop{background:var(--vscode-errorForeground);color:#fff}
+.go{border:0;border-radius:6px;width:28px;height:28px;cursor:pointer;background:var(--accent);color:var(--on-accent);font-weight:700}.go.stop{background:var(--vscode-errorForeground);color:#fff}
 .hint{font-size:11px;opacity:.5;margin-top:5px}
 @keyframes pulse{50%{opacity:.3}}
 button,textarea,input{font-family:inherit;font-size:inherit}
@@ -55,15 +57,15 @@ button,textarea,input{font-family:inherit;font-size:inherit}
 .worked{opacity:.45;font-size:12px}
 
 .ib{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);opacity:.75;cursor:pointer;padding:0}
-.ib:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.08))}
+.ib:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 8%,transparent))}
 #app{position:relative}
 #histPanel{position:absolute;top:46px;right:10px;left:10px;max-width:420px;margin-left:auto;z-index:10;background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-panel-border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);overflow:hidden}
 #histPanel[hidden],.chip[hidden]{display:none}
 #histQ{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--vscode-panel-border);background:transparent;color:var(--vscode-input-foreground);padding:9px 12px;outline:0}
 #histList{max-height:360px;overflow-y:auto;padding:4px}
 .hi{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:5px;cursor:pointer}
-.hi:hover{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.06))}
-.hi.cur{background:var(--vscode-list-activeSelectionBackground,rgba(255,255,255,.1))}
+.hi:hover{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 6%,transparent))}
+.hi.cur{background:var(--vscode-list-activeSelectionBackground,color-mix(in srgb,var(--vscode-foreground) 10%,transparent))}
 .hd{width:12px;text-align:center;font-size:10px}.hr{display:inline-block;animation:spin 1.6s linear infinite}.ho{opacity:.5}
 .ht{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ha{opacity:.45;font-size:11px}
@@ -74,23 +76,23 @@ button,textarea,input{font-family:inherit;font-size:inherit}
 
 .bar{display:flex;align-items:center;gap:6px}.bar .sp{flex:1}
 .mode{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground);opacity:.75;cursor:pointer;font-size:12px}
-.mode:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.08))}
+.mode:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 8%,transparent))}
 .mode .mi{font-size:12px}
 
 
 footer{position:relative}
-.model{font-size:11.5px;padding:3px 9px;border-radius:12px;background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.07));opacity:.85;white-space:nowrap}
+.model{font-size:11.5px;padding:3px 9px;border-radius:12px;background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent));opacity:.85;white-space:nowrap}
 .model span{opacity:.55;margin-left:2px}
 .mode .mi{display:inline-flex}
 
 #modeMenu{position:absolute;right:12px;bottom:calc(100% - 4px);width:min(360px,calc(100% - 24px));z-index:20;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.55);padding:6px}
 #modeMenu[hidden]{display:none}
 .mh{display:flex;justify-content:space-between;align-items:center;padding:6px 10px 8px;font-size:11.5px;opacity:.65}
-kbd{font-family:inherit;font-size:10.5px;line-height:1;border:1px solid var(--vscode-panel-border);border-bottom-width:2px;border-radius:4px;padding:2px 5px;margin:0 1px;background:rgba(255,255,255,.05)}
+kbd{font-family:inherit;font-size:10.5px;line-height:1;border:1px solid var(--vscode-panel-border);border-bottom-width:2px;border-radius:4px;padding:2px 5px;margin:0 1px;background:color-mix(in srgb,var(--vscode-foreground) 5%,transparent)}
 .mo{display:flex;align-items:center;gap:12px;padding:10px 10px;border-radius:7px;cursor:pointer;border-left:2px solid transparent;margin:1px 0}
-.mo.hot{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.06))}
-.mo:hover{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.06))}
-.mo.sel{background:var(--vscode-list-activeSelectionBackground,rgba(255,255,255,.11));border-left-color:var(--vscode-foreground)}
+.mo.hot{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 6%,transparent))}
+.mo:hover{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 6%,transparent))}
+.mo.sel{background:var(--vscode-list-activeSelectionBackground,color-mix(in srgb,var(--vscode-foreground) 11%,transparent));border-left-color:var(--vscode-foreground)}
 .mo.sel.m-sends{border-left-color:var(--vscode-editorWarning-foreground)}
 .moi{display:inline-flex;opacity:.7}.mo.sel .moi{opacity:1}
 .mot{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -109,11 +111,11 @@ kbd{font-family:inherit;font-size:10.5px;line-height:1;border:1px solid var(--vs
 
 .bar .ib{width:28px;height:28px}
 button.model{border:0;color:var(--vscode-foreground);cursor:pointer;font-size:11.5px;padding:4px 10px}
-button.model:hover{opacity:1;background:rgba(255,255,255,.12)}
+button.model:hover{opacity:1;background:color-mix(in srgb,var(--vscode-foreground) 12%,transparent)}
 button.model.on{opacity:1;color:var(--accent);background:var(--accent-dim,rgba(25,195,125,.14))}#client .cn{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model .car{opacity:.5;font-size:9px;margin-left:2px}
 #atts{display:flex;flex-wrap:wrap;gap:6px}#atts[hidden]{display:none}
-.att{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:3px 4px 3px 8px;border-radius:6px;background:rgba(255,255,255,.07);border:1px solid var(--vscode-panel-border)}
+.att{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:3px 4px 3px 8px;border-radius:6px;background:color-mix(in srgb,var(--vscode-foreground) 7%,transparent);border:1px solid var(--vscode-panel-border)}
 .att.on{border-color:color-mix(in srgb,var(--vscode-foreground) 40%,transparent)}
 .att button{border:0;background:transparent;color:inherit;opacity:.5;cursor:pointer;padding:0 4px;font-size:13px}.att button:hover{opacity:1}
 .uatts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.uatts .att{padding-right:8px}
@@ -121,8 +123,8 @@ button.model.on{opacity:1;color:var(--accent);background:var(--accent-dim,rgba(2
 .pop[hidden]{display:none}
 .ph{padding:6px 10px 6px;font-size:11.5px;opacity:.6}
 .pi{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:7px;cursor:pointer}
-.pi:hover,.pi.hot{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.07))}
-.pi.sel{background:var(--vscode-list-activeSelectionBackground,rgba(255,255,255,.11))}
+.pi:hover,.pi.hot{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}
+.pi.sel{background:var(--vscode-list-activeSelectionBackground,color-mix(in srgb,var(--vscode-foreground) 11%,transparent))}
 .pi svg{flex-shrink:0;opacity:.8}
 .pi>span:not(.pk):not(.sd){flex:1}
 .pk{font-size:10px;opacity:.55;border:1px solid var(--vscode-panel-border);border-radius:4px;padding:1px 5px}
@@ -169,7 +171,7 @@ textarea,#histQ,.chip,.mode,button.model,.pi,.mo,.hi,.msg.bot,.thought .tb{font-
 .msg.bot ul,.msg.bot ol{margin:.5em 0;padding-left:1.4em}.msg.bot li{margin:.2em 0;padding-left:.1em}
 .msg.bot h4{font-size:1em;font-weight:600;margin:1em 0 .4em}
 .msg.bot code,.card .ttl code{font-family:var(--vscode-editor-font-family,monospace);font-size:.9em;padding:1px 4px;border-radius:3px;
-  color:var(--vscode-textPreformat-foreground);background:var(--vscode-textPreformat-background,rgba(255,255,255,.06))}
+  color:var(--vscode-textPreformat-foreground);background:var(--vscode-textPreformat-background,color-mix(in srgb,var(--vscode-foreground) 6%,transparent))}
 .msg.user{font-size:var(--vscode-chat-font-size,13px);line-height:1.45;padding:5px 9px;border-radius:6px}
 .thought summary,.card summary,.working,.worked{color:var(--vscode-descriptionForeground,#9d9d9d)}
 .thought summary{opacity:1}
@@ -193,7 +195,7 @@ header .sp{flex:0}
 .card.tline:not(.run):not(.error) .st{display:none}
 .card.tline.error .st{color:#c74e39;opacity:1}
 .card.tline::before{top:7px}
-.card.tline .body{border:1px solid var(--vscode-panel-border);border-radius:6px;margin-top:6px;padding:6px 10px 10px;background:var(--vscode-textCodeBlock-background,rgba(255,255,255,.03))}
+.card.tline .body{border:1px solid var(--vscode-panel-border);border-radius:6px;margin-top:6px;padding:6px 10px 10px;background:var(--vscode-textCodeBlock-background,color-mix(in srgb,var(--vscode-foreground) 3%,transparent))}
 .thought.tline .tg{display:none}
 .thought.tline summary{line-height:20px}
 .thought.tline .tb{margin-left:0}
@@ -247,17 +249,17 @@ header .sp{flex:0}
 .card.tline .ttl{font-weight:500}
 
 /* decision options, like Claude Code's question picker */
-.opts{display:flex;flex-direction:column;gap:2px;border:1px solid var(--vscode-panel-border);border-radius:8px;padding:6px;background:var(--vscode-editorWidget-background,rgba(255,255,255,.02))}
+.opts{display:flex;flex-direction:column;gap:2px;border:1px solid var(--vscode-panel-border);border-radius:8px;padding:6px;background:var(--vscode-editorWidget-background,color-mix(in srgb,var(--vscode-foreground) 2%,transparent))}
 .opts::before{top:14px}
 .oq{font-weight:600;padding:4px 8px 8px}
 .oi{display:flex;align-items:flex-start;gap:10px;text-align:left;border:0;background:transparent;color:var(--vscode-foreground);padding:8px;border-radius:6px;cursor:pointer;font:inherit}
-.oi:hover{background:var(--vscode-list-hoverBackground,rgba(255,255,255,.07))}
+.oi:hover{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}
 .on{flex:0 0 20px;height:20px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;border:1px solid var(--vscode-panel-border);color:var(--vscode-descriptionForeground,#9d9d9d)}
 .ot{display:flex;flex-direction:column;gap:2px;min-width:0}.ot b{font-weight:500}
 .ot small{color:var(--vscode-descriptionForeground,#9d9d9d);font-size:12px;line-height:1.4}
 .oi.other .ot b{color:var(--vscode-descriptionForeground,#9d9d9d);font-weight:400}
 .opts.done .oi{cursor:default;opacity:.45}.opts.done .oi:hover{background:transparent}
-.opts.done .oi.picked{opacity:1;background:var(--vscode-list-activeSelectionBackground,rgba(255,255,255,.1))}
+.opts.done .oi.picked{opacity:1;background:var(--vscode-list-activeSelectionBackground,color-mix(in srgb,var(--vscode-foreground) 10%,transparent))}
 .opts.done .oi.picked .on{background:var(--vscode-foreground);color:var(--vscode-editor-background);border-color:transparent}
 .opts.done .oi.other:not(.picked){display:none}
 
@@ -275,7 +277,7 @@ header .sp{flex:0}
 .opts.answered .aa svg{color:#74c991;flex-shrink:0}
 
 .ctitle{cursor:text;border-radius:5px;padding:3px 6px;margin-left:-6px}
-.ctitle:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.07))}
+.ctitle:hover{background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}
 .ctin{width:100%;box-sizing:border-box;font:inherit;font-weight:500;color:var(--vscode-foreground);background:var(--vscode-input-background);
   border:1px solid var(--vscode-focusBorder,var(--vscode-panel-border));border-radius:5px;padding:2px 6px;outline:none}
 
@@ -303,7 +305,7 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 
 /* Home / Agent toggle and the dashboard */
 .vt{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--vscode-panel-border);background:none;color:var(--vscode-foreground);border-radius:7px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer;flex-shrink:0}
-.vt:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.07))}
+.vt:hover{background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}
 #dash{flex:1;overflow-y:auto;padding:12px 14px 20px}#dash[hidden],#log[hidden],footer[hidden],.ib[hidden],.ctitle[hidden]{display:none}
 .dmsg{opacity:.6;padding:24px 4px;text-align:center}
 .dstrip{display:flex;border:1px solid var(--vscode-panel-border);border-radius:9px;margin-bottom:12px;overflow:hidden}
@@ -333,7 +335,7 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .dside{opacity:.55;font-size:11px;white-space:nowrap}.dmut{opacity:.55;font-size:11px}
 .dacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .db{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--vscode-panel-border);background:none;color:var(--vscode-foreground);border-radius:6px;padding:4px 10px;font:inherit;font-size:11.5px;cursor:pointer}
-.db:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.07))}.db.pri{background:var(--accent);border-color:var(--accent);color:#111}.db.pri:hover{filter:brightness(.92)}
+.db:hover{background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}.db.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.db.pri:hover{filter:brightness(.92)}
 .db.sm{padding:1px 8px;font-size:11px;margin-left:auto}.db:disabled{opacity:.4;cursor:default}
 .dempty{border:1px dashed var(--vscode-panel-border);border-radius:10px;padding:12px;font-size:12px}
 .dquiet{display:flex;align-items:center;gap:7px;font-size:12px;opacity:.55;padding:2px 2px}
@@ -360,7 +362,7 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .ti:hover{background:color-mix(in srgb,var(--vscode-foreground) 5%,transparent)}
 .tc{flex-shrink:0;width:17px;height:17px;margin-top:1px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--vscode-foreground) 40%,transparent);background:none;display:grid;place-items:center;padding:0;cursor:pointer;color:transparent;transition:background .15s,border-color .15s,color .15s}
 .tc:hover{border-color:var(--accent);color:color-mix(in srgb,var(--accent) 55%,transparent)}
-.ti.done .tc{background:var(--accent);border-color:var(--accent);color:var(--vscode-editor-background,#1e1e1e)}
+.ti.done .tc{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .ti.locked .tc{border-style:dashed;cursor:default;opacity:.5}.ti.locked .tc:hover{color:transparent;border-color:color-mix(in srgb,var(--vscode-foreground) 40%,transparent)}
 .tc.ghost{border-style:dashed;opacity:.4;cursor:default}
 .tb{flex:1;min-width:0}.tt{font-size:12.5px;line-height:1.35}.ti.done .tt{opacity:.5;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--vscode-foreground) 35%,transparent)}
