@@ -347,7 +347,7 @@ from kestrel.engine import export_team, import_team  # noqa: E402
 def test_team_backup_restore_roundtrip(mk):
     tid, owner, admin, member, ids = team_of_three(mk)
     p1 = owner.create_profile(tid, name="A", os="windows", canvas="noise",
-                              proxy={"server": "http://h:1", "username": "u", "password": "PW"}, fingerprint=FP)["id"]
+                              proxy={"server": "http://h:1", "username": "u", "password": "PROXY-PASSWORD-7f3a"}, fingerprint=FP)["id"]
     owner.create_profile(tid, name="B", os="macos", canvas="noise", fingerprint={"navigator": {"userAgent": "B"}, "os": "macos"})
     lk = owner.lock(p1)["lock"]
     owner.upload(p1, lk, 0, b"A-SESSION")
@@ -355,7 +355,7 @@ def test_team_backup_restore_roundtrip(mk):
     owner.add_template(tid, "tpl", {"os": "windows"})
 
     blob = export_team(owner, tid, "backup pass", log=lambda m: None)
-    assert blob[:4] == b"KSTT" and b"A-SESSION" not in blob and b"PW" not in blob
+    assert blob[:4] == b"KSTT" and b"A-SESSION" not in blob and b"PROXY-PASSWORD-7f3a" not in blob  # long markers: random bytes can't match
 
     dest = owner.create_team("Restored")["id"]
     with pytest.raises(KestrelError, match="wrong passphrase"):
@@ -364,7 +364,7 @@ def test_team_backup_restore_roundtrip(mk):
     assert out["profiles"] == 2 and out["templates"] == 1
     names = {p["name"]: p for p in owner.profiles(dest)}
     assert set(names) == {"A", "B"}
-    assert owner.launch_info(names["A"]["id"])["proxy"]["password"] == "PW"
+    assert owner.launch_info(names["A"]["id"])["proxy"]["password"] == "PROXY-PASSWORD-7f3a"
     assert owner.download(names["A"]["id"])[1] == b"A-SESSION"
     assert owner.launch_info(names["B"]["id"])["os"] == "macos"
 

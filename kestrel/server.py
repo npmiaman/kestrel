@@ -28,7 +28,7 @@ LEVELS = ("run", "edit")  # per-profile share level for plain members
 LOCK_TTL = 120  # seconds; clients heartbeat every ~30s
 KEEP_VERSIONS = 5
 # Profile columns without the (large) fingerprint ciphertext.
-PCOLS = ("id, team_id, name, os, folder_id, notes, tags, proxy, start_url, canvas, created_by, created, updated, "
+PCOLS = ("id, team_id, name, os, client_id, notes, tags, proxy, start_url, canvas, created_by, created, updated, "
          "version, deleted")
 
 
@@ -73,14 +73,21 @@ class RoleIn(BaseModel):
     role: str
 
 
-class FolderIn(BaseModel):
-    name: str
+class ClientIn(BaseModel):
+    """A client of the agency. Its browser sessions are the team's profiles with this client_id."""
+    name: str = Field(min_length=1, max_length=80)
+    notes: str = Field(default="", max_length=2000)
+
+
+class ClientPatch(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    notes: Optional[str] = Field(default=None, max_length=2000)
 
 
 class ProfileIn(BaseModel):
     name: str
     os: str = "windows"
-    folder_id: Optional[int] = None
+    client_id: Optional[int] = None
     notes: str = ""
     tags: list[str] = []
     proxy: Optional[str] = None  # client-encrypted JSON
@@ -91,7 +98,8 @@ class ProfileIn(BaseModel):
 
 class ProfilePatch(BaseModel):
     name: Optional[str] = None
-    folder_id: Optional[int] = None
+    client_id: Optional[int] = None
+    clear_client: bool = False
     notes: Optional[str] = None
     tags: Optional[list[str]] = None
     proxy: Optional[str] = None  # client-encrypted JSON
@@ -281,7 +289,7 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
                            "ON u.id=l.user_id WHERE profile_id=? AND expires>?", (p["id"], time.time())).fetchone()
         return {
             "id": p["id"], "team_id": p["team_id"], "name": p["name"], "os": p["os"],
-            "folder_id": p["folder_id"], "notes": p["notes"], "tags": json.loads(p["tags"]),
+            "client_id": p["client_id"], "notes": p["notes"], "tags": json.loads(p["tags"]),
             "proxy": p["proxy"], "start_url": p["start_url"], "canvas": p["canvas"],
             "created_by": p["created_by"], "updated": p["updated"], "version": p["version"], "access": level,
             "running": ({"user_id": lock["user_id"], "by": lock["name"] or lock["email"],
@@ -533,19 +541,72 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             audit(con, tid, user["id"], body.action, body.profile_id, body.detail)
         return {"ok": True, "logged": True}
 
-    # ------------------------------------------------------------ folders
-    @app.get("/teams/{tid}/folders")
-    def folders(tid: int, user=Depends(current_user)):
+    # ------------------------------------------------------------ clients
+    # Every member sees the team's clients (to file their own sessions under one); owners and admins create, rename and delete them.
+    CCOLS = "id, team_id, name, notes, created"
+
+    def client_row(con, cid: int, user: dict, *roles: str):
+        c = con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone()
+        if not c or not con.execute("SELECT 1 FROM members WHERE team_id=? AND user_id=?", (c["team_id"], user["id"])).fetchone():
+            raise HTTPException(404, "client not found")
+        need_role(con, c["team_id"], user, *roles)
+        return c
+
+    def check_client(con, tid: int, cid: Optional[int]):
+        if cid is not None and not con.execute("SELECT 1 FROM clients WHERE id=? AND team_id=?", (cid, tid)).fetchone():
+            raise HTTPException(400, "that client isn't in this team")
+
+    def name_taken(con, tid: int, name: str, but: int = 0):
+        if con.execute("SELECT 1 FROM clients WHERE team_id=? AND lower(name)=lower(?) AND id<>?", (tid, name.strip(), but)).fetchone():
+            raise HTTPException(409, f"there is already a client called {name.strip()!r}")
+
+    @app.get("/teams/{tid}/clients")
+    def list_clients(tid: int, user=Depends(current_user)):
         with db.tx() as con:
             need_role(con, tid, user)
-            return [dict(r) for r in con.execute("SELECT id,name FROM folders WHERE team_id=? ORDER BY name", (tid,))]
+            return [dict(r) for r in con.execute(f"SELECT {CCOLS} FROM clients WHERE team_id=? ORDER BY lower(name)", (tid,))]
 
-    @app.post("/teams/{tid}/folders")
-    def make_folder(tid: int, body: FolderIn, user=Depends(current_user)):
+    @app.post("/teams/{tid}/clients")
+    def make_client(tid: int, body: ClientIn, user=Depends(current_user)):
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "a client needs a name")
         with db.tx() as con:
             need_role(con, tid, user, "owner", "admin")
-            fid = con.insert("INSERT INTO folders(team_id,name) VALUES(?,?)", (tid, body.name))
-        return {"id": fid, "name": body.name}
+            name_taken(con, tid, name)
+            cid = con.insert("INSERT INTO clients(team_id,name,notes,created) VALUES(?,?,?,?)", (tid, name, body.notes, time.time()))
+            audit(con, tid, user["id"], "client.created", None, name)
+            return dict(con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone())
+
+    @app.patch("/clients/{cid}")
+    def patch_client(cid: int, body: ClientPatch, user=Depends(current_user)):
+        with db.tx() as con:
+            c = client_row(con, cid, user, "owner", "admin")
+            sets, vals = [], []
+            if body.name is not None:
+                if not body.name.strip():
+                    raise HTTPException(400, "a client needs a name")
+                name_taken(con, c["team_id"], body.name, cid)
+                sets.append("name=?"); vals.append(body.name.strip())
+            if body.notes is not None:
+                sets.append("notes=?"); vals.append(body.notes)
+            if sets:
+                con.execute(f"UPDATE clients SET {','.join(sets)} WHERE id=?", (*vals, cid))
+                audit(con, c["team_id"], user["id"], "client.edited", None, body.name.strip() if body.name else c["name"])
+            return dict(con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone())
+
+    @app.delete("/clients/{cid}")
+    def delete_client(cid: int, user=Depends(current_user)):
+        with db.tx() as con:
+            c = client_row(con, cid, user, "owner", "admin")
+            n = con.execute("SELECT COUNT(*) c FROM profiles WHERE client_id=? AND deleted=0", (cid,)).fetchone()["c"]
+            if n:  # never orphan or delete a client's browsers by accident: they hold its logged-in accounts
+                raise HTTPException(409, f"{c['name']} still has {n} browser session{'s' if n != 1 else ''}. "
+                                         "Move or delete them first.")
+            con.execute("UPDATE profiles SET client_id=NULL WHERE client_id=?", (cid,))  # deleted ones only
+            con.execute("DELETE FROM clients WHERE id=?", (cid,))
+            audit(con, c["team_id"], user["id"], "client.deleted", None, c["name"])
+        return {"ok": True}
 
     # ------------------------------------------------------------ profiles
     @app.get("/teams/{tid}/profiles")
@@ -573,10 +634,11 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             need_role(con, tid, user)
             not_rotating(con, tid)
             check_epoch(con, tid, x_key_epoch)
+            check_client(con, tid, body.client_id)
             pid = con.insert(
-                "INSERT INTO profiles(team_id,name,os,folder_id,notes,tags,proxy,start_url,canvas,fingerprint,"
+                "INSERT INTO profiles(team_id,name,os,client_id,notes,tags,proxy,start_url,canvas,fingerprint,"
                 "created_by,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (tid, body.name, body.os, body.folder_id, body.notes, json.dumps(body.tags), body.proxy,
+                (tid, body.name, body.os, body.client_id, body.notes, json.dumps(body.tags), body.proxy,
                  body.start_url, body.canvas, body.fingerprint, user["id"], now, now))
             audit(con, tid, user["id"], "profile.created", pid, body.name)
             return profile_out(con, con.execute(f"SELECT {PCOLS} FROM profiles WHERE id=?", (pid,)).fetchone(), "edit")
@@ -606,11 +668,15 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             sets, vals = [], []
             if body.canvas is not None and body.canvas not in ("noise", "real"):
                 raise HTTPException(400, "canvas must be noise or real")
-            for k in ("name", "folder_id", "notes", "start_url", "canvas"):
+            if body.client_id is not None:
+                check_client(con, p["team_id"], body.client_id)
+            for k in ("name", "client_id", "notes", "start_url", "canvas"):
                 v = getattr(body, k)
                 if v is not None:
                     sets.append(f"{k}=?")
                     vals.append(v)
+            if body.clear_client:
+                sets.append("client_id=NULL")
             if body.tags is not None:
                 sets.append("tags=?")
                 vals.append(json.dumps(body.tags))

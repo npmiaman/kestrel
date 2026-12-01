@@ -1,5 +1,5 @@
 "use client";
-import { ChevronsUpDown, History, Inbox, LayoutDashboard, LogOut, Menu as MenuIcon, Palette, Settings, Terminal, UserRound, Users, X } from "lucide-react";
+import { Briefcase, ChevronsUpDown, History, Inbox, LayoutDashboard, LogOut, Menu as MenuIcon, Palette, Settings, Terminal, UserRound, Users, X } from "lucide-react";
 import * as React from "react";
 import { api } from "@/lib/api";
 import { useKestrel } from "@/lib/store";
@@ -11,16 +11,16 @@ import { glow } from "./ui/glow";
 import { TeamSwitcher } from "./team-switcher";
 import { useReviewCount } from "./pages/review";
 
-export type Tab = "accounts" | "review" | "overview" | "activity" | "team" | "settings";
+export type Tab = "clients" | "accounts" | "review" | "overview" | "activity" | "team" | "settings";
 /** Go to another page from anywhere (e.g. the Share dialog's "Invite someone"). */
 export const NavCtx = React.createContext<(t: Tab, section?: string) => void>(() => {});
 export const useNav = () => React.useContext(NavCtx);
-const ICONS = { accounts: UserRound, review: Inbox, overview: LayoutDashboard, activity: History, team: Users, settings: Settings };
-const LABEL: Record<Tab, string> = { accounts: "Accounts", review: "Review", overview: "Overview", activity: "Activity", team: "Team", settings: "Settings" };
+const ICONS = { clients: Briefcase, accounts: UserRound, review: Inbox, overview: LayoutDashboard, activity: History, team: Users, settings: Settings };
+const LABEL: Record<Tab, string> = { clients: "Clients", accounts: "Accounts", review: "Review", overview: "Overview", activity: "Activity", team: "Team", settings: "Settings" };
 
 const Brand = () => (
   <div className="flex items-center gap-2.5 px-2 text-lg font-semibold tracking-tight">
-    <span className="grid size-[26px] place-items-center rounded-md bg-ink text-sm font-bold text-on-ink">P</span> Kestrel
+    <span className="grid size-[26px] place-items-center rounded-md bg-ink text-sm font-bold text-on-ink">K</span> Kestrel
   </div>
 );
 
@@ -29,7 +29,7 @@ export function Shell({ tab, setTab, banner, children }: { tab: Tab; setTab: (t:
   const { s, act, canAdmin } = useKestrel();
   const [open, setOpen] = React.useState(false);
   // Every page is one click from here. Overview and Activity are for owners and admins (the history is theirs to read).
-  const tabs: Tab[] = ["accounts", "review", ...(canAdmin ? (["overview", "activity"] as Tab[]) : []), "team"];
+  const tabs: Tab[] = ["clients", "accounts", "review", ...(canAdmin ? (["overview", "activity"] as Tab[]) : []), "team"];
   const reviewing = useReviewCount();
   const go = (t: Tab) => { setTab(t); setOpen(false); };
 

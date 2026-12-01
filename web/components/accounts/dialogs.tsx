@@ -3,7 +3,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useKestrel } from "@/lib/store";
-import type { Profile } from "@/lib/types";
+import type { Client, Profile } from "@/lib/types";
 import { osName } from "@/lib/utils";
 import { EmptyState } from "../ui/bits";
 import { Button } from "../ui/button";
@@ -39,32 +39,33 @@ function InstallExtension({ x, onClose }: { x: ReturnType<typeof useExtension>; 
 }
 
 const tagList = (v: string) => v.split(",").map((s) => s.trim()).filter(Boolean);
-export function AddAccount({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** With `client`, this adds one of that client's browser sessions: a proxy is required (the server refuses one without). */
+export function AddAccount({ open, onClose, client }: { open: boolean; onClose: () => void; client?: Client }) {
   const { s, act } = useKestrel();
   const [name, setName] = React.useState("");
   const [px, setPx] = React.useState<ProxyForm>(emptyProxy());
   const [busy, setBusy] = React.useState(false); const [err, setErr] = React.useState("");
   const x = useExtension(open);
   async function go() {
-    const problem = proxyProblem(px);
+    const problem = proxyProblem(px) || (client && !px.host.trim() ? "Add this session's proxy. Every browser session for a client runs on its own proxy." : "");
     if (problem) return setErr(problem);
     setBusy(true);
-    const ok = await act(() => api("POST", "/profiles", { name: name.trim(), os: s.host_os, canvas: "real", proxy: proxyUrl(px), proxy_name: px.name.trim(), start_url: "https://www.reddit.com/login" }), `Added ${name.trim()}`);
+    const ok = await act(() => api("POST", "/profiles", { name: name.trim(), os: s.host_os, canvas: "real", proxy: proxyUrl(px), proxy_name: px.name.trim(), start_url: "https://www.reddit.com/login", client_id: client?.id }), `Added ${name.trim()}${client ? ` to ${client.name}` : ""}`);
     setBusy(false); if (ok) { setName(""); setPx(emptyProxy()); setErr(""); onClose(); }
   }
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title="Add an account" description="Each account gets its own browser identity that stays the same for its whole life.">
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Add a browser session for ${client.name}` : "Add an account"} description={client ? "A browser with its own identity, its own cookies and its own proxy. The identity stays the same for its whole life." : "Each account gets its own browser identity that stays the same for its whole life."}>
       {x.ext?.installed === false && x.ext.required !== false ? <InstallExtension x={x} onClose={onClose} /> :
       <form noValidate onSubmit={(e) => { e.preventDefault(); go(); }} className="space-y-4">
-        <Field label="Name"><Input id="n_name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Reddit 1" autoFocus /></Field>
+        <Field label="Name"><Input id="n_name" value={name} onChange={(e) => setName(e.target.value)} placeholder={client ? `${client.name} 1` : "Reddit 1"} autoFocus /></Field>
         <div className="rounded-lg border border-line p-3">
-          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">· strongly recommended, one per account</span></div>
+          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">{client ? "· required, one per session" : "· strongly recommended, one per account"}</span></div>
           <ProxyFields value={px} onChange={(f) => { setPx(f); setErr(""); }} />
         </div>
         {err && <p role="alert" className="rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">{err}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button id="n_go" type="submit" variant="primary" loading={busy} disabled={!name.trim()}>{busy ? "Generating identity…" : "Create"}</Button>
+          <Button id="n_go" type="submit" variant="primary" loading={busy} disabled={!name.trim() || (!!client && !px.host.trim())}>{busy ? "Generating identity…" : "Create"}</Button>
         </div>
       </form>}
     </Modal>
@@ -104,8 +105,9 @@ export function AddMany({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 export function EditAccount({ p, onClose }: { p: Profile | null; onClose: () => void }) {
-  const { act } = useKestrel(); const confirm = useConfirm();
+  const { s, act } = useKestrel(); const confirm = useConfirm();
   const [name, setName] = React.useState("");
+  const [cid, setCid] = React.useState("");
   const [px, setPx] = React.useState<ProxyForm>(emptyProxy());
   // The proxy (with its password) is fetched separately. Until it has loaded the fields and Save stay disabled, and the proxy is
   // only sent when the person changed it: an empty or failed load must never be saved as "no proxy".
@@ -114,7 +116,7 @@ export function EditAccount({ p, onClose }: { p: Profile | null; onClose: () => 
   React.useEffect(() => {
     if (!p) return;
     let live = true;
-    setName(p.name); setPx(emptyProxy()); setErr("");
+    setName(p.name); setCid(p.client_id ? String(p.client_id) : ""); setPx(emptyProxy()); setErr("");
     setProxy({ state: "loading", orig: "", origName: "" });
     api<{ proxy: string; name?: string }>("GET", `/profiles/${p.id}/proxy`)
       .then((r) => {
@@ -128,6 +130,7 @@ export function EditAccount({ p, onClose }: { p: Profile | null; onClose: () => 
   if (!p) return null;
   const save = async () => {
     const body: Record<string, unknown> = { name: name.trim() };
+    if (cid !== (p.client_id ? String(p.client_id) : "")) body.client_id = cid ? Number(cid) : 0; // 0 takes it out of its client
     if (proxy.state === "ok") {
       const problem = proxyProblem(px);
       if (problem) return setErr(problem);
@@ -144,8 +147,16 @@ export function EditAccount({ p, onClose }: { p: Profile | null; onClose: () => 
     <Modal open onOpenChange={(o) => !o && onClose()} title={`Edit ${p.name}`} description="This account keeps its own browser identity for its whole life.">
       <form noValidate onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4">
         <Field label="Name"><Input id="e_name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        {(s.clients?.length ?? 0) > 0 && (
+          <Field label="Client" hint="A client's sessions always run on a proxy.">
+            <Select id="e_client" value={cid} onChange={(e) => { setCid(e.target.value); setErr(""); }}>
+              <option value="">No client</option>
+              {s.clients!.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </Field>
+        )}
         <div className="rounded-lg border border-line p-3">
-          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">{proxy.state === "loading" ? "· loading the saved proxy…" : proxy.state === "error" ? "· couldn't load it, so it will be left as it is" : "· leave the host empty to use your own IP"}</span></div>
+          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">{proxy.state === "loading" ? "· loading the saved proxy…" : proxy.state === "error" ? "· couldn't load it, so it will be left as it is" : cid ? "· required for a client's session" : "· leave the host empty to use your own IP"}</span></div>
           <ProxyFields value={px} onChange={(f) => { setPx(f); setErr(""); }} disabled={proxy.state !== "ok"} />
         </div>
         {err && <p role="alert" className="rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">{err}</p>}

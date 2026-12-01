@@ -3,6 +3,7 @@ import * as React from "react";
 import { api } from "@/lib/api";
 import { KestrelProvider } from "@/lib/store";
 import { AccountsPage } from "./accounts/accounts-page";
+import { ClientsPage } from "./clients/clients-page";
 import { Login } from "./login";
 import { AuthPage } from "./ui/auth-page";
 import { ActivityPage } from "./pages/activity";
@@ -60,7 +61,8 @@ function ConnectionLost() {
 
 function Signed() {
   const { s, offline } = useKestrel();
-  const [tab, setTabState] = React.useState<Tab>("accounts");
+  // An agency team (one with clients) lands on Clients; a team without any lands on Accounts, as before.
+  const [tab, setTabState] = React.useState<Tab>(() => (s.clients?.length ? "clients" : "accounts"));
   const [teamTab, setTeamTab] = React.useState<TeamTab>("members");
   const [settings, setSettings] = React.useState<SectionId | null>(null); // Settings is a floating window over the current page
   const openSettings = (sub?: string) => {
@@ -79,7 +81,7 @@ function Signed() {
     // the sections that moved from Settings to the Team page keep working as links
     if (h === "settings" && isTeamTab(sub)) { openTeam(sub); return; }
     if (h === "settings") { openSettings(sub); return; }
-    if (["accounts", "review", "overview", "activity"].includes(h)) setTabState(h as Tab);
+    if (["clients", "accounts", "review", "overview", "activity"].includes(h)) setTabState(h as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const setTab = (t: Tab, sub?: string) => {
@@ -93,7 +95,7 @@ function Signed() {
   if (noTeam) return <NoTeam />;
   return (
     <NavCtx.Provider value={setTab}><Shell tab={tab} setTab={setTab} banner={<ConnectionLost />}><fieldset disabled={!!offline} className="contents">
-      {!s.has_key ? <NoKey /> : tab === "accounts" ? <AccountsPage /> : tab === "review" ? <ReviewPage />
+      {!s.has_key ? <NoKey /> : tab === "clients" ? <ClientsPage /> : tab === "accounts" ? <AccountsPage /> : tab === "review" ? <ReviewPage />
         : tab === "activity" ? <ActivityPage /> : tab === "team" ? <TeamPage tab={teamTab} onTab={openTeam} /> : <OverviewPage />}
     </fieldset></Shell>
     <SettingsDialog section={settings} onSection={(x) => { setSettings(x); window.history.replaceState(null, "", `#settings/${x}`); }} onClose={closeSettings} /></NavCtx.Provider>

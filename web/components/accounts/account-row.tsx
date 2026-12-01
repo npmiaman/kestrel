@@ -150,7 +150,8 @@ export function AccountRow({ p, mode, setMode, onKestrel, onEdit, onShare, hasRu
       className={cn("group border-b border-line px-4 py-2.5 transition-colors last:border-b-0 hover:bg-hover/45", COLS, selected && "bg-hover/60")}>
       {/* account */}
       <div role="cell" className="flex min-w-0 items-center gap-2.5 md:contents">
-        {onSelect && <span className="flex items-center"><Checkbox aria-label={`Select ${p.name}`} checked={!!selected} onChange={onSelect} /></span>}
+        {onSelect ? <span className="flex items-center"><Checkbox aria-label={`Select ${p.name}`} checked={!!selected} onChange={onSelect} /></span>
+          : <span aria-hidden className="hidden md:block" />/* keeps the checkbox column, so the cells stay under their headers */}
         <div className="flex min-w-0 flex-1 items-center gap-2" title={p.notes || undefined}>
           <Avatar name={p.name} size={26} />
           <AccountName p={p} />

@@ -803,13 +803,16 @@ def export_team(client: Client, tid: int, passphrase: str, log: Callable[[str], 
     if not passphrase:
         raise KestrelError(400, "a team backup needs a passphrase (it contains every session)")
     profiles = client.profiles(tid)
+    clients = {c["id"]: c for c in client.clients(tid)}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for i, p in enumerate(profiles, 1):
             info = client.launch_info(p["id"])
+            owner = clients.get(info.get("client_id"))  # by name: ids mean nothing in the team it's restored into
             manifest = {"name": info["name"], "os": info["os"], "notes": info["notes"], "tags": info["tags"],
                         "start_url": info["start_url"], "canvas": info.get("canvas", "noise"),
-                        "fingerprint": info["fingerprint"], "proxy": info.get("proxy")}
+                        "fingerprint": info["fingerprint"], "proxy": info.get("proxy"),
+                        "client": {"name": owner["name"], "notes": owner["notes"]} if owner else None}
             z.writestr(f"profiles/{p['id']}/manifest.json", json.dumps(manifest))
             if p["version"] > 0:
                 _, data = client.download(p["id"], tid=tid)
@@ -834,6 +837,19 @@ def import_team(client: Client, tid: int, blob: bytes, passphrase: str,
     except Exception:
         raise KestrelError(400, "wrong passphrase")
     created = []
+    by_name = {c["name"].lower(): c["id"] for c in client.clients(tid)}
+    new_clients = 0
+
+    def client_for(c: Optional[dict]) -> Optional[int]:
+        """The session's client in this team, by name; made if this team doesn't have it yet."""
+        nonlocal new_clients
+        if not c or not c.get("name"):
+            return None
+        if c["name"].lower() not in by_name:
+            by_name[c["name"].lower()] = client.create_client(tid, c["name"], c.get("notes", ""))["id"]
+            new_clients += 1
+        return by_name[c["name"].lower()]
+
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         names = z.namelist()
         manifests = sorted(n for n in names if n.endswith("/manifest.json"))
@@ -842,7 +858,7 @@ def import_team(client: Client, tid: int, blob: bytes, passphrase: str,
             p = client.create_profile(tid, name=m["name"], os=m["os"], notes=m.get("notes", ""),
                                       tags=m.get("tags", []), start_url=m.get("start_url", ""),
                                       canvas=m.get("canvas", "noise"), fingerprint=m["fingerprint"],
-                                      proxy=m.get("proxy"))
+                                      proxy=m.get("proxy"), client_id=client_for(m.get("client")))
             data_path = mp.rsplit("/", 1)[0] + "/data.zip"
             if data_path in names:
                 lk = client.lock(p["id"])["lock"]
@@ -859,7 +875,7 @@ def import_team(client: Client, tid: int, blob: bytes, passphrase: str,
                 if t["name"] not in existing:
                     client.add_template(tid, t["name"], t["settings"])
                     tmpls += 1
-    return {"profiles": len(created), "profile_ids": created, "templates": tmpls}
+    return {"profiles": len(created), "profile_ids": created, "templates": tmpls, "clients": new_clients}
 
 
 # ---------------------------------------------------------------- bulk

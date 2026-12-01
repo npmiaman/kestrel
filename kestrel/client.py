@@ -269,6 +269,19 @@ class Client:
     def overview(self, tid: int) -> dict:
         return self.j("GET", f"/teams/{tid}/overview")
 
+    # ------------------------------------------------------------ clients
+    def clients(self, tid: int) -> list:
+        return self.j("GET", f"/teams/{tid}/clients")
+
+    def create_client(self, tid: int, name: str, notes: str = "") -> dict:
+        return self.j("POST", f"/teams/{tid}/clients", {"name": name, "notes": notes})
+
+    def patch_client(self, cid: int, **fields) -> dict:
+        return self.j("PATCH", f"/clients/{cid}", fields)
+
+    def delete_client(self, cid: int) -> dict:
+        return self.j("DELETE", f"/clients/{cid}")
+
     # ------------------------------------------------------------ profiles
     def profiles(self, tid: int) -> list:
         return [self._profile(p) for p in self.j("GET", f"/teams/{tid}/profiles")]

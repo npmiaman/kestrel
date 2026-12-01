@@ -157,21 +157,6 @@ def test_profiles_can_only_start_on_reddit(app):
     assert app.patch(f"/api/profiles/{pid}", json={"start_url": "https://www.reddit.com/"}).status_code == 200
 
 
-def test_plan_allowance_is_one_profile_per_browser(app, monkeypatch):
-    app.post("/api/teams", json={"name": "T"})
-    app.post("/api/extension/install")
-    monkeypatch.setenv("KESTREL_MAX_LIVE_PROFILES", "2")
-    n = len(app.get("/api/state").json()["profiles"])  # the starter account counts
-    for i in range(2 - n):
-        assert app.post("/api/profiles", json={"name": f"p{i}"}).status_code == 200
-    r = app.post("/api/profiles", json={"name": "extra"})
-    assert r.status_code == 403 and "plan includes 2 browsers" in r.json()["detail"]
-    assert app.post("/api/profiles/bulk", json={"count": 1}).status_code == 403
-    assert len(app.get("/api/state").json()["profiles"]) == 2
-    monkeypatch.setenv("KESTREL_MAX_LIVE_PROFILES", "3")  # upgrading lets one more in
-    assert app.post("/api/profiles", json={"name": "extra"}).status_code == 200
-
-
 def test_running_browsers_are_capped_at_the_allowance(monkeypatch):
     from kestrel import allowance
     monkeypatch.setenv("KESTREL_MAX_LIVE_PROFILES", "2")

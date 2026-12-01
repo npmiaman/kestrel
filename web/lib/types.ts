@@ -1,6 +1,8 @@
 export type Team = { id: number; name: string; role: "owner" | "admin" | "member" };
+/** A client of the agency. Its browser sessions are the profiles with its client_id. */
+export type Client = { id: number; name: string; notes: string; created: number };
 export type Profile = {
-  id: number; name: string; os: string; canvas: string; tags: string[]; notes: string; version: number;
+  id: number; name: string; client_id: number | null; os: string; canvas: string; tags: string[]; notes: string; version: number;
   access: "edit" | "run"; start_url?: string;
   proxy: { server: string; username?: string; name?: string } | null;
   running: { by: string; device: string } | null;
@@ -20,7 +22,7 @@ export type Job = { alive: boolean; log: string[]; kestrel: KestrelStatus | null
 export type KestrelState = {
   signed_in: boolean; server?: string; browser: boolean; host_os: string; jobs: Record<string, Job>;
   me?: { id: number; email: string; name?: string; teams: Team[] }; device?: string; team?: number; role?: Team["role"];
-  has_key?: boolean; profiles?: Profile[]; members?: { id: number; name: string; email: string; role: string }[];
+  has_key?: boolean; profiles?: Profile[]; clients?: Client[]; members?: { id: number; name: string; email: string; role: string }[];
   templates?: { id: number; name: string; settings: Record<string, unknown> }[]; runners?: { id: number; name: string; url: string }[];
 };
 export type Lead = { username: string; fit: number; status: string; subreddit?: string; reason: string; message?: string; error?: string };

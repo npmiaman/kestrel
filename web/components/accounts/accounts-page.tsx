@@ -65,13 +65,15 @@ export function AccountsPage() {
   const has = ps.length > 0, opened = ps.some((p) => redditStatus(p).state === "connected"); // step 2 is done once an account is really signed in to Reddit
   const piged = Object.values(s.jobs ?? {}).some((j) => j.kestrel && (j.kestrel.state !== "idle" || j.kestrel.stats.leads > 0));
   const [show, setShow] = React.useState<keyof typeof SHOW>("all"); const [tag, setTag] = React.useState<string | null>(null);
+  const clients = s.clients ?? []; const [cl, setCl] = React.useState("all"); // "all", "none", or a client id
+  const inClient = (p: Profile) => cl === "all" || (cl === "none" ? !p.client_id : p.client_id === Number(cl));
   const [sel, setSel] = React.useState<Set<number>>(new Set()); const [tagDlg, setTagDlg] = React.useState(false);
   const kind = (p: Profile) => {
     const j = s.jobs?.[`run-${p.id}`];
     return { open: p.running_here, running: !!(p.running_here && j?.kestrel && j.kestrel.state !== "idle"), noproxy: !p.proxy, error: accountStatus(p, j).tone === "bad" };
   };
   const shown = ps.filter((p) => (!q || `${p.name} ${p.tags.join(" ")} ${p.notes}`.toLowerCase().includes(q.toLowerCase()))
-    && (show === "all" || kind(p)[show]) && (!tag || p.tags.includes(tag)));
+    && (show === "all" || kind(p)[show]) && (!tag || p.tags.includes(tag)) && inClient(p));
   const [sort, setSort] = React.useState<{ key: SortKey | null; dir: 1 | -1 }>({ key: null, dir: 1 });
   const rank = (p: Profile): number => {
     if (sort.key === "reddit") return { connected: 0, unknown: 1, disconnected: 2 }[redditStatus(p).state];
@@ -133,6 +135,12 @@ export function AccountsPage() {
             <Select aria-label="Show" value={show} onChange={(e) => setShow(e.target.value as keyof typeof SHOW)} className="w-full sm:w-56">
               {Object.entries(SHOW).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
             </Select>
+            {clients.length > 0 && (
+              <Select aria-label="Client" value={cl} onChange={(e) => setCl(e.target.value)} className="w-full sm:w-48">
+                <option value="all">All clients</option><option value="none">No client</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            )}
             {tag && <Pill className="gap-1 pr-0.5">Tag: {tag}<IconButton size="sm" icon={X} label={`Stop filtering by ${tag}`} className="size-6" onClick={() => setTag(null)} /></Pill>}
           </div>
           <p className="mb-3 text-sm text-mute">{ps.length === 1 ? "1 account" : `${ps.length} accounts`} · {count("open")} open · {count("noproxy")} no proxy{nErr ? ` · ${nErr} couldn't open` : ""}{shown.length !== ps.length ? ` · showing ${shown.length}` : ""}</p>
@@ -171,7 +179,7 @@ export function AccountsPage() {
               ))}
             </AnimatePresence>
             {!shown.length && <EmptyState compact title={q ? `No accounts match “${q}”` : "No accounts match these filters"}
-              action={<Button size="sm" onClick={() => { setQ(""); setShow("all"); setTag(null); }}>Show all accounts</Button>} />}
+              action={<Button size="sm" onClick={() => { setQ(""); setShow("all"); setTag(null); setCl("all"); }}>Show all accounts</Button>} />}
           </Card>
           <BulkTag open={tagDlg} onClose={() => setTagDlg(false)} onAdd={(t) => { setTagDlg(false); bulk(`Tagged ${picked.length === 1 ? picked[0].name : `${picked.length} accounts`} “${t}”`, picked.filter((p) => !p.tags.includes(t)), (p) => api("PATCH", `/profiles/${p.id}`, { tags: [...p.tags, t] }), true); }} />
         </>

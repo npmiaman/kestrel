@@ -122,6 +122,7 @@ class NewProfile(BaseModel):
     tags: list[str] = []
     canvas: Optional[str] = None  # default: real on this machine's OS, else noise
     proxy_name: str = ""
+    client_id: Optional[int] = None  # the client this browser session works for; such a session must have a proxy
 
 
 class BulkIn(BaseModel):
@@ -142,6 +143,20 @@ class EditProfile(BaseModel):
     notes: Optional[str] = None
     canvas: Optional[str] = None
     tags: Optional[list[str]] = None  # None leaves them as they are
+    client_id: Optional[int] = None  # move to this client; 0 takes it out of its client
+
+
+class ClientIn(BaseModel):
+    name: str
+    notes: str = ""
+
+
+class ClientEdit(BaseModel):
+    name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+NEEDS_PROXY = "Every browser session for a client needs its own proxy, so the client's accounts never share your IP."
 
 
 class TemplateIn(BaseModel):
@@ -230,15 +245,14 @@ def make_app() -> FastAPI:
         from . import extension
         from .engine import default_canvas, host_os, new_fingerprint
         extension.require()  # a profile can't be created before the Kestrel extension is installed
-        from . import allowance
-        if (why := allowance.refusal("profile", len(c.profiles(tid)))):
-            raise HTTPException(403, why)
         body.start_url = reddit_start(body.start_url)
         os_name = body.os or host_os()
         proxy = parse_proxy(body.proxy or None)
+        if body.client_id and not proxy:
+            raise BadInput(NEEDS_PROXY)
         if proxy and body.proxy_name.strip():
             proxy["name"] = body.proxy_name.strip()[:60]  # kept inside the encrypted proxy; the launcher only passes server/user/password
-        return c.create_profile(tid, name=body.name, os=os_name, proxy=proxy,
+        return c.create_profile(tid, name=body.name, os=os_name, proxy=proxy, client_id=body.client_id or None,
                                 start_url=body.start_url, notes=body.notes, tags=body.tags,
                                 canvas=body.canvas or default_canvas(os_name), fingerprint=new_fingerprint(os_name))
 
@@ -246,9 +260,6 @@ def make_app() -> FastAPI:
         from . import extension
         from .engine import bulk_create
         extension.require()
-        from . import allowance
-        if (why := allowance.refusal("profile", len(c.profiles(tid)), max(1, body.count))):
-            raise HTTPException(403, why)
         body.start_url = reddit_start(body.start_url)
         proxies = [parse_proxy(p) for p in body.proxies if p.strip()] or None
         from .engine import default_canvas, host_os
@@ -264,6 +275,18 @@ def make_app() -> FastAPI:
         if body.tags is not None:
             f["tags"] = list(dict.fromkeys(t.strip() for t in body.tags if t.strip()))
         label = body.proxy_name.strip()[:60] if body.proxy_name is not None else None
+        if body.client_id is not None or (body.proxy is not None and not body.proxy.strip()):
+            cur_p = c.profile(pid)
+            in_client = body.client_id if body.client_id is not None else cur_p.get("client_id")
+            has_proxy = bool(body.proxy.strip()) if body.proxy is not None else bool(cur_p.get("proxy"))
+            if in_client and not has_proxy:  # a client's session never runs on this computer's own IP
+                raise BadInput(NEEDS_PROXY if body.proxy is not None else
+                               f"{cur_p['name']} has no proxy. Add one before moving it to a client.")
+            if body.client_id is not None:
+                if body.client_id:
+                    f["client_id"] = body.client_id
+                else:
+                    f["clear_client"] = True
         if body.proxy is not None:
             if body.proxy.strip():
                 f["proxy"] = parse_proxy(body.proxy)
@@ -343,7 +366,7 @@ def make_app() -> FastAPI:
             out.update(team=tid, role=next(t["role"] for t in me["teams"] if t["id"] == tid),
                        has_key=tid in c.keys or _try_key(c, tid))
             if out["has_key"]:
-                out.update(profiles=with_local(c.profiles(tid), registered_users(c, tid)), members=c.members(tid),
+                out.update(profiles=with_local(c.profiles(tid), registered_users(c, tid)), clients=c.clients(tid), members=c.members(tid),
                            templates=c.templates(tid), runners=[{"id": r["id"], "name": r["name"], "url": r["url"]}
                                                                 for r in c.runners(tid)])
         return out
@@ -490,6 +513,25 @@ def make_app() -> FastAPI:
     def v1_ext_install():
         from . import extension
         return extension.install()
+
+    # ------------------------------------------------------------ clients (an agency's customers; each has browser sessions)
+    @app.post("/api/clients")
+    def new_client(body: ClientIn):
+        c = client()
+        return c.create_client(team(c), body.name.strip(), body.notes)
+
+    @app.patch("/api/clients/{cid}")
+    def edit_client(cid: int, body: ClientEdit):
+        return client().patch_client(cid, **{k: v for k, v in body.model_dump().items() if v is not None})
+
+    @app.delete("/api/clients/{cid}")
+    def remove_client(cid: int):
+        return client().delete_client(cid)
+
+    @app.get("/v1/clients")
+    def v1_clients():
+        c = client()
+        return c.clients(team(c))
 
     @app.post("/api/profiles")
     def create(body: NewProfile):

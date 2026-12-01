@@ -12,7 +12,7 @@ tabs = lambda page: [t.strip() for t in page.locator("main [role=tab]").all_inne
 def test_team_is_in_the_sidebar_and_has_every_team_tab(browser):
     page = open_ui(browser, FakeApi(state()), width=1280)
     nav = [t.strip() for t in page.locator("nav[aria-label='Pages'] button").all_inner_texts()]
-    assert nav == ["Accounts", "Review", "Overview", "Activity", "Team"], nav
+    assert nav == ["Clients", "Accounts", "Review", "Overview", "Activity", "Team"], nav
     open_team(page)
     assert tabs(page) == TABS
     assert "Invite someone as" in page.inner_text("main"), "Members is the first tab"
@@ -26,7 +26,7 @@ def test_members_see_the_team_page_but_not_owner_pages(browser):
     st["me"]["teams"][0]["role"] = "member"
     page = open_ui(browser, FakeApi(st), width=1280)
     nav = [t.strip() for t in page.locator("nav[aria-label='Pages'] button").all_inner_texts()]
-    assert nav == ["Accounts", "Review", "Team"], nav
+    assert nav == ["Clients", "Accounts", "Review", "Team"], nav
     open_team(page)
     assert "Only owners and admins can invite people or change roles" in page.inner_text("main")
 

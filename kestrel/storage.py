@@ -25,12 +25,14 @@ CREATE TABLE IF NOT EXISTS team_keys(team_id {int}, user_id {int}, epoch {int} N
   wrapped TEXT NOT NULL, PRIMARY KEY(team_id, user_id));
 CREATE TABLE IF NOT EXISTS invites(code TEXT PRIMARY KEY, team_id {int} NOT NULL, role TEXT NOT NULL,
   created_by {int} NOT NULL, expires {real} NOT NULL, used_by {int});
-CREATE TABLE IF NOT EXISTS folders(id {pk}, team_id {int} NOT NULL, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clients(id {pk}, team_id {int} NOT NULL, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  created {real} NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS profiles(id {pk}, team_id {int} NOT NULL, name TEXT NOT NULL, os TEXT NOT NULL,
-  folder_id {int}, notes TEXT DEFAULT '', tags TEXT DEFAULT '[]', proxy TEXT, start_url TEXT DEFAULT '',
+  client_id {int}, notes TEXT DEFAULT '', tags TEXT DEFAULT '[]', proxy TEXT, start_url TEXT DEFAULT '',
   canvas TEXT NOT NULL DEFAULT 'noise', fingerprint TEXT NOT NULL, created_by {int} NOT NULL,
   created {real} NOT NULL, updated {real} NOT NULL, version {int} NOT NULL DEFAULT 0, deleted {int} NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS profiles_team ON profiles(team_id);
+CREATE INDEX IF NOT EXISTS profiles_client ON profiles(client_id);
 CREATE TABLE IF NOT EXISTS shares(profile_id {int}, user_id {int}, level TEXT NOT NULL, PRIMARY KEY(profile_id, user_id));
 CREATE TABLE IF NOT EXISTS versions(profile_id {int}, version {int}, sha256 TEXT NOT NULL, size {int} NOT NULL,
   created_by {int} NOT NULL, created {real} NOT NULL, PRIMARY KEY(profile_id, version));
@@ -104,14 +106,31 @@ class Database:
             self.dialect, self.url = "sqlite", url.removeprefix("sqlite:///")
         ddl = SCHEMA.format(**TYPES[self.dialect])
         with self.tx() as con:
+            self._folders_to_clients(con)  # before the DDL, so CREATE TABLE IF NOT EXISTS clients doesn't make an empty twin
             for stmt in filter(str.strip, ddl.split(";")):
                 con.execute(stmt)
+            for col, decl in (("notes", "TEXT NOT NULL DEFAULT ''"), ("created", f"{TYPES[self.dialect]['real']} NOT NULL DEFAULT 0")):
+                if col not in self._columns(con, "clients"):
+                    con.execute(f"ALTER TABLE clients ADD COLUMN {col} {decl}")
             # Older databases made kestrel_config before it had a logging column. Add it only when it's missing: on Postgres a
             # failed ALTER aborts the whole transaction, so "try it and ignore the error" would roll back the schema above.
             if self.dialect == "postgres":
                 con.execute("ALTER TABLE kestrel_config ADD COLUMN IF NOT EXISTS logging TEXT NOT NULL DEFAULT '{}'")
             elif "logging" not in {r["name"] for r in con.execute("PRAGMA table_info(kestrel_config)").fetchall()}:
                 con.execute("ALTER TABLE kestrel_config ADD COLUMN logging TEXT NOT NULL DEFAULT '{}'")
+
+    def _columns(self, con: Con, table: str) -> set[str]:
+        if self.dialect == "postgres":
+            return {r["column_name"] for r in con.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name=?", (table,))}
+        return {r["name"] for r in con.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    def _folders_to_clients(self, con: Con) -> None:
+        """Profiles used to be grouped in `folders` (never shown anywhere). They are clients now: rename the table and the column."""
+        if self._columns(con, "folders") and not self._columns(con, "clients"):
+            con.execute("ALTER TABLE folders RENAME TO clients")
+        if "folder_id" in self._columns(con, "profiles"):
+            con.execute("ALTER TABLE profiles RENAME COLUMN folder_id TO client_id")
 
     @contextmanager
     def tx(self) -> Iterator[Con]:
