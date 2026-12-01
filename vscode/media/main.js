@@ -21,6 +21,13 @@
     chat: '<path d="M2.5 3.5h11v7.5H7l-3 2.5v-2.5H2.5z"/>',
     target: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5"/>',
     pulse: '<path d="M1.5 8h3l1.5-4 3 8 1.5-4h4"/>',
+    home: '<path d="M2.5 7.5L8 3l5.5 4.5"/><path d="M4 6.5V13h3v-3.5h2V13h3V6.5"/>',
+    k: '<path fill="currentColor" stroke="none" d="M3 1h2v14H3zM5 7h2v2H5zM7 5h2v2H7zM7 9h2v2H7zM9 3h2v2H9zM9 11h2v2H9zM11 1h2v2h-2zM11 13h2v2h-2z"/>',
+    play: '<path d="M5 3.5l7.5 4.5L5 12.5z"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.2"/>',
+    ext: '<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>',
+    chev: '<path d="M6 4l4 4-4 4"/>',
   };
   const gl = (k, n = 13) => `<svg class="gl" viewBox="0 0 16 16" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[k]}</svg>`;
 
@@ -40,7 +47,7 @@
   const SLASH_SVG = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M9.6 5L6.4 11"/></svg>';
   const app = document.getElementById('app');
   app.innerHTML = `
-    <header><span class="ctitle untitled" id="ctitle" title="Click to rename">Untitled</span><span class="sp"></span>
+    <header><button class="vt" id="view"></button><span class="ctitle untitled" id="ctitle" title="Click to rename">Untitled</span><span class="ctitle" id="dtitle" hidden>Dashboard</span><span class="sp"></span>
       <button class="chip btn" id="live" hidden title="What every session is doing right now, and what the team just did"></button>
       <span class="chip" id="fleet" hidden></span>
       <span class="chip bad" id="conn" hidden></span>
@@ -49,6 +56,7 @@
     <div id="livePanel" hidden role="region" aria-label="Live team activity"></div>
     <div id="histPanel" hidden><input id="histQ" placeholder="Search chats…"><div id="histList"></div></div>
     <div id="stale" hidden>Kestrel was updated. Reload the window to finish. <button>Reload window</button></div>
+    <div id="dash" hidden role="region" aria-label="Dashboard"></div>
     <div id="log"></div>
     <footer><div class="box"><div id="atts"></div><textarea id="in" rows="1" placeholder="Ask Kestrel… @ for files and folders, @browser: to browse the web"></textarea>
       <div class="bar">
@@ -274,7 +282,7 @@
   function setTitle(t) { const el = document.getElementById('ctitle'); el.textContent = t || 'Untitled'; el.title = 'Click to rename'; el.classList.toggle('untitled', !t); }
   const handlers = {
     title(m) { setTitle(m.title); },
-    chatInfo(m) { setTitle(m.title); liveModel = ''; chatId = m.id; vscode.setState({ chatId: m.id }); document.getElementById('conn').hidden = true; closeHist(); },
+    chatInfo(m) { setTitle(m.title); liveModel = ''; chatId = m.id; vscode.setState({ ...(vscode.getState() || {}), chatId: m.id }); document.getElementById('conn').hidden = true; closeHist(); },
     history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); },
     reset() { setWorking(false); turn = null; grp = null; openOpts = null; log.innerHTML = ''; cards = {}; cur = null; showEmpty(); },
     state(m) {
@@ -488,7 +496,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.0';
+  const UI_VERSION = '0.7.1';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -672,11 +680,89 @@
   handlers.activity = m => { live = { working: m.working || [], events: m.events || [] }; renderLive(); };
   setInterval(() => { if (!livePanel.hidden) renderLive(); }, 30000); // "3m ago" keeps moving
 
+  // Home: the dashboard. The button at the top left swaps between Home (everything at a glance) and Agent (the chat).
+  const viewBtn = document.getElementById('view'), dash = document.getElementById('dash'), footer = document.querySelector('footer');
+  let view = 'agent', dashData = null, dashErr = '', dashTimer = null;
+  const openCards = new Set();
+  function setView(v) {
+    view = v === 'home' ? 'home' : 'agent';
+    vscode.setState({ ...(vscode.getState() || {}), view });
+    const home = view === 'home';
+    viewBtn.innerHTML = home ? `${gl('k', 12)}<span>Agent</span>` : `${gl('home', 13)}<span>Home</span>`;
+    viewBtn.title = home ? 'Back to the agent chat' : 'Dashboard: your clients, their sessions and what the team is doing';
+    viewBtn.setAttribute('aria-label', home ? 'Agent' : 'Home');
+    dash.hidden = !home; log.hidden = home; footer.hidden = home;
+    document.getElementById('ctitle').hidden = home; document.getElementById('dtitle').hidden = !home;
+    document.getElementById('hist').hidden = home; document.getElementById('new').hidden = home;
+    clearInterval(dashTimer);
+    if (home) {
+      closeHist(); closePops(); renderDash();
+      vscode.postMessage({ type: 'dashboard' });
+      dashTimer = setInterval(() => vscode.postMessage({ type: 'dashboard' }), 8000);
+    } else input.focus();
+  }
+  viewBtn.onclick = () => setView(view === 'home' ? 'agent' : 'home');
+  const stat = (label, value, sub, tone) => `<div class="dst${tone ? ' ' + tone : ''}"><div class="dsv">${esc(value)}</div><div class="dsl">${esc(label)}</div>${sub ? `<div class="dss">${esc(sub)}</div>` : ''}</div>`;
+  const sessState = x => x.doing ? ['pulse', x.doing, ' now'] : x.open_here ? ['dot', 'Open on this computer', ' ok'] : x.in_use_by ? ['dot', `In use by ${x.in_use_by}`, ''] : !x.proxy ? ['warn', 'No proxy', ' bad'] : ['dot', 'Closed', ' mut'];
+  function renderDash() {
+    if (!dashData) { dash.innerHTML = `<div class="dmsg">${dashErr ? esc(dashErr) : 'Loading the dashboard…'}</div>`; return; }
+    const d = dashData;
+    const working = live ? live.working : d.working, recent = live ? live.events : d.recent;
+    const lim = k => (d.limits[k] && d.limits[k].cap ? `${d.limits[k].used} / ${d.limits[k].cap}` : String(d.today[k] || 0));
+    let h = '<div class="dstats">' + stat('working now', working.length, '', working.length ? 'dlive' : '') + stat('browsers open', `${d.open_now} / ${d.max_open}`)
+      + stat('DMs today', lim('dm'), d.limits.dm && d.limits.dm.cap ? 'of the team limit' : '') + stat('comments today', lim('comment')) + stat('posts today', lim('post')) + '</div>';
+    const all = d.clients.flatMap(c => c.sessions).concat(d.unfiled);
+    const noProxy = all.filter(x => !x.proxy).length, noSetup = d.clients.filter(c => c.sessions.length && !c.has_setup);
+    const warns = [];
+    if (noProxy) warns.push(`${plural(noProxy, 'session')} without a proxy: Reddit sees this computer's IP.`);
+    if (noSetup.length) warns.push(`No product set up for ${noSetup.map(c => c.name).join(', ')}: set it up before starting the agent.`);
+    if (d.stuck) warns.push(`${plural(d.stuck, 'claim')} stuck for over an hour (a session stopped mid-way).`);
+    h += warns.map(w => `<div class="dwarn">${gl('warn', 13)}<span>${esc(w)}</span></div>`).join('');
+    h += `<div class="dh"><span>Clients</span><span class="sp"></span><button class="dl" data-act="newClient">${gl('plus', 12)} New client</button></div>`;
+    if (!d.clients.length) h += `<div class="dempty">No clients yet. Add one, then give it browser sessions (one per proxy) in the Kestrel app.<div class="dacts"><button class="db pri" data-act="newClient">${gl('plus', 12)} New client</button><button class="db" data-act="openApp">${gl('ext', 12)} Open Kestrel app</button></div></div>`;
+    for (const c of d.clients) {
+      const open = openCards.has(c.id), t = c.today;
+      const counts = [plural(c.sessions.length, 'session'), c.open ? `${c.open} open` : '', c.working ? `${c.working} working` : ''].filter(Boolean).join(' · ');
+      const today = [t.dms ? plural(t.dms, 'DM') : '', t.comments ? plural(t.comments, 'comment') : '', t.replies ? plural(t.replies, 'reply') : ''].filter(Boolean).join(' · ');
+      h += `<div class="dcard${c.working ? ' busy' : ''}" data-client-card="${esc(c.name)}">
+        <button class="dct" data-act="toggle" data-cid="${c.id}" aria-expanded="${open}">${gl('briefcase', 13)}<b>${esc(c.name)}</b><span class="dcm">${esc(counts)}</span><span class="dchev${open ? ' dopen' : ''}">${gl('chev', 11)}</span></button>
+        ${c.notes ? `<div class="dnote">${esc(c.notes)}</div>` : ''}
+        <div class="dtoday">${today ? `Today: ${esc(today)}` : 'Nothing sent today yet.'}</div>
+        ${open ? '' : c.sessions.filter(x => x.doing).map(x => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(x.name)}</b>: ${esc(x.doing)}</span></div>`).join('')}
+        ${open ? c.sessions.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b>${x.proxy_name ? ` <span class="dmut">${esc(x.proxy_name)}</span>` : ''}</span><span class="dside">${esc(txt)}</span></div>`; }).join('') || '<div class="drow mut">No browser sessions yet. Add them in the Kestrel app.</div>' : ''}
+        <div class="dacts"><button class="db pri" data-act="run" data-cid="${c.id}"${c.sessions.length ? '' : ' disabled'}>${gl('play', 11)} Start agent</button><button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button></div>
+      </div>`;
+    }
+    if (d.unfiled.length) h += `<div class="dh"><span>Not filed under a client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
+    h += '<div class="dh"><span>Live</span></div><div class="dcard">'
+      + (working.length ? working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''}: ${esc(w.doing)}</span></div>`).join('') : `<div class="drow mut">${gl('dot', 9)}<span>Nobody is working right now.</span></div>`)
+      + (recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`).join('')
+      + '</div>';
+    dash.innerHTML = h;
+  }
+  dash.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+    const c = dashData && dashData.clients.find(x => x.id === Number(b.dataset.cid));
+    const act = b.dataset.act;
+    if (act === 'toggle' && c) { openCards.has(c.id) ? openCards.delete(c.id) : openCards.add(c.id); renderDash(); }
+    else if ((act === 'run' || act === 'chat') && c) {
+      pickClient(c.id); setView('agent');
+      // the request is typed for you, not sent: you see what Claude will be asked and press Enter
+      if (act === 'run') { input.value = `Start the agent on all of ${c.name}'s sessions (find mode), then tell me what each one is doing.`; input.dispatchEvent(new Event('input')); }
+    }
+    else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
+    else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
+  });
+  handlers.dashboard = m => { if (m.error) dashErr = m.error; else { dashData = m.data; dashErr = ''; } if (view === 'home') renderDash(); };
+  const onActivity = handlers.activity;
+  handlers.activity = m => { onActivity(m); if (view === 'home' && dashData) renderDash(); };
+
   // slash commands: actions run at once; prompts drop a starter into the box
   const COMMANDS = [
     ['new', 'Start a new chat in a new tab', () => vscode.postMessage({ type: 'newTab' })],
     ['history', 'Open chat history', () => setTimeout(openHist)],
     ['model', 'Switch model', () => setTimeout(openModelMenu)],
+    ['home', 'Open the dashboard', () => setView('home')],
     ['client', 'Pick the client this chat works for', () => { input.value = '/client '; input.focus(); slashIdx = 0; renderSlashFor(input.value); }],
     ['drafts', 'Mode: drafts only', () => setMode('drafts')],
     ['plan', 'Mode: plan first', () => setMode('plan')],
@@ -769,5 +855,6 @@
   renderAtts();
 
   showEmpty();
+  setView((vscode.getState() || {}).view === 'home' ? 'home' : 'agent');
   vscode.postMessage({ type: 'ready' });
 })();

@@ -146,3 +146,92 @@ def test_nobody_working_says_live_and_nothing_yet(panel):
     assert panel.inner_text("#live").strip() == "Live"
     panel.click("#live")
     assert "Nobody is working right now." in panel.inner_text("#livePanel") and "Nothing yet." in panel.inner_text("#livePanel")
+
+
+# ---- Home (dashboard) <-> Agent (chat) ----
+def dashboard_data():
+    import time as _t
+    now = _t.time()
+    sess = lambda i, name, **kw: dict({"id": i, "name": name, "open_here": False, "in_use_by": None, "proxy": True, "proxy_name": f"US {i}", "doing": "",
+                                       "today": {"dms": 0, "comments": 0, "posts": 0, "replies": 0}, "reddit": None}, **kw)
+    return {"clients": [{"id": 1, "name": "Acme", "notes": "B2B SaaS retainer", "has_setup": True, "open": 1, "working": 1,
+                         "today": {"dms": 3, "comments": 1, "posts": 0, "replies": 0},
+                         "sessions": [sess(10, "Acme 1", open_here=True, doing="Messaging u/bob"), sess(11, "Acme 2", in_use_by="Priya")]},
+                        {"id": 2, "name": "Beta Co", "notes": "", "has_setup": False, "open": 0, "working": 0,
+                         "today": {"dms": 0, "comments": 0, "posts": 0, "replies": 0}, "sessions": [sess(20, "Beta 1")]}],
+            "unfiled": [sess(30, "loose", proxy=False, proxy_name=None)],
+            "today": {"dm": 3, "comment": 1, "post": 0, "reply": 0, "upvote": 4, "lead": 9},
+            "limits": {"dm": {"used": 3, "cap": 40}, "comment": {"used": 1, "cap": None}, "post": {"used": 0, "cap": None}},
+            "stuck": 0, "open_now": 1, "max_open": 2,
+            "working": [{"profile": "Acme 1", "profile_id": 10, "client": "Acme", "client_id": 1, "doing": "Messaging u/bob", "updated": now}],
+            "recent": [{"id": 1, "kind": "dm", "target": "alice", "status": "done", "profile": "Acme 1", "client_id": 1, "subreddit": "saas", "updated": now - 300}],
+            "at": now}
+
+
+def home(panel):
+    panel.click("#view")
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", dashboard_data())
+    panel.wait_for_selector("[data-client-card='Acme']")
+
+
+def test_the_button_swaps_between_home_and_agent(panel):
+    assert panel.inner_text("#view").strip() == "Home" and panel.locator("#view svg").count() == 1
+    assert panel.locator("#log").is_visible() and panel.locator("#dash").is_hidden()
+    panel.click("#view")
+    assert panel.inner_text("#view").strip() == "Agent" and panel.inner_text("#dtitle") == "Dashboard"
+    assert panel.locator("#dash").is_visible() and panel.locator("#log").is_hidden() and panel.locator("footer").is_hidden()
+    assert panel.locator("#hist").is_hidden() and sent(panel, "dashboard"), "it asks the extension for the dashboard"
+    assert "Loading the dashboard" in panel.inner_text("#dash")
+    panel.click("#view")
+    assert panel.inner_text("#view").strip() == "Home" and panel.locator("#log").is_visible() and panel.locator("footer").is_visible()
+
+
+def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
+    home(panel)
+    text = panel.inner_text("#dash")
+    for want in ("working now", "1 / 2", "browsers open", "3 / 40", "DMs today", "1 session without a proxy", "No product set up for Beta Co",
+                 "B2B SaaS retainer", "Today: 3 DMs · 1 comment", "Acme 1: Messaging u/bob", "Nothing sent today yet.", "Not filed under a client",
+                 "Acme 1 DMed u/alice"):
+        assert want.lower() in text.lower(), want  # section headings are upper-cased by CSS
+    assert "Acme 2" not in text  # sessions show once a card is opened
+    panel.click("[data-client-card='Acme'] [data-act='toggle']")
+    text = panel.inner_text("[data-client-card='Acme']")
+    assert "Acme 1 US 10\nMessaging u/bob" in text  # working beats "open": it says what it's doing
+    assert "Acme 2 US 11\nIn use by Priya" in text
+    if (d := __import__("os").environ.get("KESTREL_UX_SHOTS")):
+        panel.evaluate("() => document.body.style.cssText = 'background:#1e1e1e;color:#ccc;font-family:system-ui'")
+        panel.screenshot(path=f"{d}/vscode-dashboard.png", full_page=True)
+
+
+def test_start_agent_switches_to_the_chat_for_that_client_with_the_request_typed(panel):
+    home(panel)
+    panel.click("[data-client-card='Acme'] [data-act='run']")
+    assert panel.inner_text("#view").strip() == "Home" and panel.locator("#log").is_visible()
+    assert sent(panel, "setClient")[-1] == {"type": "setClient", "id": 1}
+    assert panel.input_value("#in") == "Start the agent on all of Acme's sessions (find mode), then tell me what each one is doing."
+    assert not sent(panel, "send"), "typed for you, never sent behind your back"
+
+
+def test_chat_and_new_client_go_to_the_agent(panel):
+    home(panel)
+    panel.click("[data-client-card='Beta Co'] [data-act='chat']")
+    assert sent(panel, "setClient")[-1]["id"] == 2 and panel.input_value("#in") == ""
+    home(panel)
+    panel.click("#dash .dh [data-act='newClient']")
+    assert panel.input_value("#in") == "/client new "
+
+
+def test_slash_home_opens_the_dashboard(panel):
+    panel.fill("#in", "/home")
+    panel.keyboard.press("Enter")
+    assert panel.locator("#dash").is_visible() and panel.inner_text("#view").strip() == "Agent"
+
+
+def test_an_error_shows_in_place_of_the_dashboard(panel):
+    panel.click("#view")
+    panel.evaluate("() => window.postMessage({ type: 'dashboard', error: 'Sign in to Kestrel to see the dashboard.' }, '*')")
+    panel.wait_for_selector("#dash:has-text('Sign in to Kestrel to see the dashboard.')")
+
+
+def test_the_live_chip_stays_hidden_until_there_is_activity(panel):
+    assert panel.locator("#live").is_hidden()

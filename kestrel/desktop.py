@@ -592,6 +592,41 @@ def make_app() -> FastAPI:
         c = client()
         return client_bulk(c, team(c), cid, body)
 
+    # ---- the VS Code panel's Home: everything at a glance in one call
+    @app.get("/v1/dashboard")
+    def v1_dashboard():
+        import time as _time
+        from . import allowance
+        from .shared import KINDS
+        c = client()
+        tid = team(c)
+        ps = with_host(with_local(c.profiles(tid)))
+        summary = c.kestrel_summary(tid, 1)
+        act = c.kestrel_activity(tid, after=_time.time() - 86400, limit=40)
+        doing = {w["profile_id"]: w["doing"] for w in act["working"]}
+        today_by = {r["profile_id"]: r for r in summary.get("by_profile") or []}
+
+        def session(p: dict) -> dict:
+            t = today_by.get(p["id"]) or {}
+            return {"id": p["id"], "name": p["name"], "open_here": bool(p.get("running_here")),
+                    "in_use_by": (p.get("running") or {}).get("by") if p.get("running") and not p.get("running_here") else None,
+                    "proxy": bool(p.get("proxy_host")), "proxy_name": (p.get("proxy") or {}).get("name") or None,
+                    "doing": doing.get(p["id"]) or "", "today": {k: t.get(k, 0) for k in ("dms", "comments", "posts", "replies")},
+                    "reddit": (p.get("reddit") or {}).get("signed_in")}
+
+        clients = []
+        for cl in c.clients(tid):
+            mine = [session(p) for p in ps if p.get("client_id") == cl["id"]]
+            clients.append({"id": cl["id"], "name": cl["name"], "notes": cl.get("notes") or "", "has_setup": bool(cl.get("setup_version")),
+                            "sessions": mine, "open": sum(s["open_here"] for s in mine), "working": sum(bool(s["doing"]) for s in mine),
+                            "today": {k: sum(s["today"][k] for s in mine) for k in ("dms", "comments", "posts", "replies")}})
+        lim, used = summary.get("limits") or {}, summary.get("last_24h") or {}
+        return {"clients": clients, "unfiled": [session(p) for p in ps if not p.get("client_id")],
+                "today": {k: (summary.get("by_kind") or {}).get(k, 0) for k in ("dm", "comment", "post", "reply", "upvote", "lead")},
+                "limits": {k: {"used": used.get(k, 0), "cap": lim.get(key)} for k, key in KINDS.items()},
+                "stuck": summary.get("stuck_claims", 0), "open_now": sum(1 for p in ps if p.get("running_here")),
+                "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"]}
+
     # ---- live team activity, for the VS Code panel and Claude's tools
     @app.get("/v1/activity")
     def v1_activity(after: float = 0, client_id: int = 0, limit: int = 200):

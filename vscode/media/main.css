@@ -300,3 +300,26 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 #livePanel .lt{flex:1;min-width:0}#livePanel .ls{opacity:.55;font-size:11px;white-space:nowrap}
 #live{display:inline-flex;align-items:center;gap:5px;background:none}.pulse{animation:livepulse 1.4s ease-in-out infinite;display:inline-flex}
 @keyframes livepulse{50%{opacity:.3}}
+
+/* Home / Agent toggle and the dashboard */
+.vt{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--vscode-panel-border);background:none;color:var(--vscode-foreground);border-radius:7px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer;flex-shrink:0}
+.vt:hover{background:var(--vscode-toolbar-hoverBackground,rgba(255,255,255,.07))}
+#dash{flex:1;overflow-y:auto;padding:12px 14px 20px}#dash[hidden],#log[hidden],footer[hidden],.ib[hidden],.ctitle[hidden]{display:none}
+.dmsg{opacity:.6;padding:24px 4px;text-align:center}
+.dstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:6px;margin-bottom:10px}
+.dst{border:1px solid var(--vscode-panel-border);border-radius:8px;padding:7px 9px;min-width:0}.dst.dlive{border-color:var(--accent)}.dst.dlive .dsv{color:var(--accent)}
+.dsv{font-size:17px;font-weight:600}.dsl{font-size:11px;opacity:.65}.dss{font-size:10.5px;opacity:.5}
+.dwarn{display:flex;gap:8px;align-items:flex-start;padding:7px 10px;margin-bottom:6px;border-radius:7px;background:color-mix(in srgb,var(--vscode-editorWarning-foreground,#d7ba7d) 14%,transparent);font-size:12px}.dwarn svg{margin-top:1px;color:var(--vscode-editorWarning-foreground,#d7ba7d)}
+.dh{display:flex;align-items:center;margin:14px 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.7}.dh .sp{flex:1}
+.dl{display:inline-flex;align-items:center;gap:4px;background:none;border:0;color:var(--vscode-textLink-foreground);cursor:pointer;font:inherit;font-size:11.5px;text-transform:none;letter-spacing:0}
+.dcard{border:1px solid var(--vscode-panel-border);border-radius:9px;padding:8px 10px;margin-bottom:8px}.dcard.busy{border-color:color-mix(in srgb,var(--accent) 55%,var(--vscode-panel-border))}
+.dct{all:unset;display:flex;align-items:center;gap:7px;width:100%;cursor:pointer}.dct b{font-weight:600}.dcm{opacity:.6;font-size:11.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dchev{opacity:.6;display:inline-flex;transition:transform .15s}.dchev.dopen{transform:rotate(90deg)}
+.dnote,.dtoday{font-size:11.5px;opacity:.65;margin:3px 0 0 20px}
+.drow{display:flex;align-items:flex-start;gap:7px;padding:3px 0 3px 2px;font-size:12px}.drow svg{margin-top:2px;flex-shrink:0;opacity:.75}.drow>span:not(.dside){flex:1;min-width:0}
+.drow.now svg{color:var(--accent);opacity:1}.drow.ok svg{color:var(--accent)}.drow.bad svg{color:var(--vscode-errorForeground);opacity:1}.drow.mut{opacity:.55}
+.dside{opacity:.55;font-size:11px;white-space:nowrap}.dmut{opacity:.55;font-size:11px}
+.dacts{display:flex;gap:6px;margin-top:8px}.db{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--vscode-panel-border);background:none;color:var(--vscode-foreground);border-radius:6px;padding:3px 9px;font:inherit;font-size:11.5px;cursor:pointer}
+.db.pri{background:var(--accent);border-color:var(--accent);color:#111}.db:disabled{opacity:.4;cursor:default}
+.dempty{border:1px dashed var(--vscode-panel-border);border-radius:9px;padding:12px;font-size:12px;opacity:.85}
+#live[hidden],#dtitle[hidden]{display:none}

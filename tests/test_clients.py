@@ -281,3 +281,18 @@ def test_proxy_list_limits(app):
     assert app.post("/api/clients/999/sessions", json={"proxies": "1.2.3.4:80"}).status_code == 404
     r = app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": "1.2.3.4:80", "name": "acme-run"})  # no {n}: one is added
     assert [p["name"] for p in _client_sessions(app, acme["id"])] == ["acme-run 1"]
+
+
+def test_the_vscode_home_gets_everything_in_one_call(app):
+    from kestrel.desktop import api_key
+    h = {"X-API-Key": api_key()}
+    acme = app.post("/api/clients", json={"name": "Acme", "notes": "retainer"}).json()
+    app.post(f"/api/clients/{acme['id']}/sessions", json={"proxies": "1.2.3.4:8080:u:p\n5.6.7.8:8080:u:p", "proxy_name": "US"})
+    app.post("/api/profiles", json={"name": "loose"})
+    d = app.get("/v1/dashboard", headers=h).json()
+    [c] = d["clients"]
+    assert (c["name"], c["notes"], len(c["sessions"]), c["open"], c["working"]) == ("Acme", "retainer", 2, 0, 0)
+    assert c["sessions"][0]["proxy"] is True and c["sessions"][0]["proxy_name"] == "US 1" and c["today"] == {"dms": 0, "comments": 0, "posts": 0, "replies": 0}
+    assert [s["name"] for s in d["unfiled"]] == ["loose"] and d["unfiled"][0]["proxy"] is False
+    assert d["today"]["dm"] == 0 and set(d["limits"]) == {"dm", "comment", "post"} and d["max_open"] >= 1
+    assert "password" not in str(d)  # the proxy's label, never its credentials
