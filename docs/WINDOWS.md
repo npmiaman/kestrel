@@ -45,8 +45,8 @@ uv run kestrel register you@team.com --server https://kestrel.example.com --invi
 Running your own server on this PC (single machine, or for testing):
 
 ```powershell
-uv run kestrel server                   # 127.0.0.1:4400. Windows Firewall will ask: allow private networks only if teammates need to connect
-uv run kestrel register you@team.com --server http://127.0.0.1:4400
+uv run kestrel server                   # 127.0.0.1:4500. Windows Firewall will ask: allow private networks only if teammates need to connect
+uv run kestrel register you@team.com --server http://127.0.0.1:4500
 uv run kestrel team create "Agency"
 uv run kestrel invite --role member     # prints CODE.KEY. Send it privately: it carries the team key
 ```

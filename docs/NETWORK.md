@@ -10,7 +10,7 @@ Loft's control channel never go through it.
  kestrel mcp  (the middle layer)
     │  127.0.0.1, no proxy                     never proxied: trust_env=False, local-only
     ▼
- Loft app (:4410)  ──►  the profile's session control channel (127.0.0.1, token)
+ Loft app (:4510)  ──►  the profile's session control channel (127.0.0.1, token)
                                 │
               ══════════════════╪════════  the proxy boundary  ════════
                                 ▼

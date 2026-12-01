@@ -228,7 +228,7 @@ def test_templates_and_runners_are_encrypted(mk):
     assert "TPW" not in str(owner.j("GET", f"/teams/{tid}/templates"))
     with pytest.raises(KestrelError):
         member.add_template(tid, "nope", {})
-    owner.add_runner(tid, "eu-1", "https://runner.example:4420", "RUNNERKEY")
+    owner.add_runner(tid, "eu-1", "https://runner.example:4520", "RUNNERKEY")
     assert member.runners(tid)[0]["secret"] == "RUNNERKEY"
     assert "RUNNERKEY" not in str(owner.j("GET", f"/teams/{tid}/runners"))
 

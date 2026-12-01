@@ -65,7 +65,7 @@ def fleet(tmp_path):
 
 
 def backend(fleet, **kw):
-    b = Backend(base="http://127.0.0.1:4410/v1", key="k", home=fleet.home, transport=httpx.MockTransport(fleet.handler), **kw)
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", home=fleet.home, transport=httpx.MockTransport(fleet.handler), **kw)
     b.max_live = 5  # the product default is 2 (the plan's allowance); these tests drive 3-4 profiles
     return b
 
@@ -178,9 +178,9 @@ def test_starting_nothing_is_an_error(fleet):
 
 def test_default_allowance_is_two_and_the_plan_overrides_it(monkeypatch):
     monkeypatch.delenv("KESTREL_MAX_LIVE_PROFILES", raising=False)
-    assert Backend(base="http://127.0.0.1:4410/v1", key="k").max_live == 2
+    assert Backend(base="http://127.0.0.1:4510/v1", key="k").max_live == 2
     monkeypatch.setenv("KESTREL_MAX_LIVE_PROFILES", "7")
-    assert Backend(base="http://127.0.0.1:4410/v1", key="k").max_live == 7
+    assert Backend(base="http://127.0.0.1:4510/v1", key="k").max_live == 7
 
 
 def test_profile_start_can_wait_until_the_agent_answers(tmp_path, clock, monkeypatch):

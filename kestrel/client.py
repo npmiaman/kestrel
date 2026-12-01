@@ -30,7 +30,7 @@ class KestrelError(Exception):
 def load_config() -> dict:
     if CONFIG.exists():
         return json.loads(CONFIG.read_text())
-    return {"server": "http://127.0.0.1:4400", "device": platform.node() or "device"}
+    return {"server": "http://127.0.0.1:4500", "device": platform.node() or "device"}
 
 
 def save_config(cfg: dict) -> None:
@@ -48,7 +48,7 @@ class Client:
         """persist=True: read/write token, vault key and team keys in ~/.kestrel-app/config.json."""
         cfg = load_config() if persist or server is None else {}
         self.persist = persist
-        self.server = (server or cfg.get("server") or "http://127.0.0.1:4400").rstrip("/")
+        self.server = (server or cfg.get("server") or "http://127.0.0.1:4500").rstrip("/")
         self.token = token if token is not None else cfg.get("token")
         self.device = cfg.get("device") or platform.node() or "device"
         self.vault = crypto.b64d(cfg["vault_key"]) if cfg.get("vault_key") else None

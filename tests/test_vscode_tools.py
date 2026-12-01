@@ -16,7 +16,7 @@ node = pytest.mark.skipif(not shutil.which("node"), reason="node isn't installed
 
 def server_tools() -> set[str]:
     direct = {t.name for t in asyncio.run(ms.server.list_tools())}
-    orch = {t.name for t in asyncio.run(pm.build_server(pm.Backend(base="http://127.0.0.1:4410/v1", key="k")).list_tools())}
+    orch = {t.name for t in asyncio.run(pm.build_server(pm.Backend(base="http://127.0.0.1:4510/v1", key="k")).list_tools())}
     return direct | orch
 
 

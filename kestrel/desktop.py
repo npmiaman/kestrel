@@ -355,7 +355,7 @@ def make_app() -> FastAPI:
 
         import httpx
         cfg = load_config()
-        url = ((server or "").strip() or cfg.get("server") or "http://127.0.0.1:4400").rstrip("/")
+        url = ((server or "").strip() or cfg.get("server") or "http://127.0.0.1:4500").rstrip("/")
         if not re.match(r"^https?://[^\s/:]+(:\d+)?(/\S*)?$", url):
             raise HTTPException(400, "That isn't a valid server address. It should look like https://kestrel.yourcompany.com.")
         verify: Any = ca or cfg.get("ca") or True
@@ -812,7 +812,7 @@ def make_app() -> FastAPI:
 
     @app.get("/api/apikey")
     def get_api_key(request: Request):
-        return {"key": api_key(), "base": f"http://{request.headers.get('host') or '127.0.0.1:4410'}/v1"}  # the port this app is on
+        return {"key": api_key(), "base": f"http://{request.headers.get('host') or '127.0.0.1:4510'}/v1"}  # the port this app is on
 
     @app.post("/api/browser/install")
     def install_browser():
@@ -893,7 +893,7 @@ def _try_key(c: Client, tid: int) -> bool:
         return False
 
 
-def serve(port: int = 4410, native: bool = True, open_browser: bool = True) -> None:
+def serve(port: int = 4510, native: bool = True, open_browser: bool = True) -> None:
     import uvicorn
     url = f"http://127.0.0.1:{port}"
     os.environ.setdefault("PYTHONUNBUFFERED", "1")

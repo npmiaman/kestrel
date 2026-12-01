@@ -9,7 +9,7 @@ Profiles sync through a server you host. They are end-to-end encrypted, shared w
 
 The design follows Donut Browser, but none of its code is used, so the AGPL doesn't apply. Camoufox is MPL-2.0.
 
-> **Kestrel is a separate project forked from Pigeon.** It keeps its own data in `~/.kestrel-app`, `~/.kestrel-server` and `~/.kestrel-runner`, reads only `KESTREL_*` settings, and installs only the `kestrel` command, so it never touches a Pigeon install on the same machine. It uses the same default ports (4400/4410/4420), so don't run both at once.
+> **Kestrel is a separate project forked from Pigeon.** It keeps its own data in `~/.kestrel-app`, `~/.kestrel-server` and `~/.kestrel-runner`, reads only `KESTREL_*` settings, and installs only the `kestrel` command, so it never touches a Pigeon install on the same machine. Its default ports are 4500 (server), 4510 (app) and 4520 (runner), 100 above Pigeon's, so both can run on one machine.
 
 ## What's in it
 
@@ -34,7 +34,7 @@ The design follows Donut Browser, but none of its code is used, so the AGPL does
 uv sync                                   # dev install: everything (browser, server drivers, tests)
 uv run kestrel fetch-browser                 # Camoufox, ~1.3 GB, one time
 
-uv run kestrel server                        # cloud server on 127.0.0.1:4400
+uv run kestrel server                        # cloud server on 127.0.0.1:4500
 uv run kestrel app                           # desktop app (native window)
 ```
 
@@ -97,7 +97,7 @@ Verified end to end locally (2026-11-27): a Kestrel profile fetched through a re
 # on the runner machine (needs Camoufox installed):
 kestrel runner serve --host 0.0.0.0 --self-signed runner-1.mycompany.com     # prints a runner key
 # an admin registers it (the key is stored encrypted with the team key):
-kestrel runner add eu-1 https://runner-1.mycompany.com:4420 RUNNER_KEY
+kestrel runner add eu-1 https://runner-1.mycompany.com:4520 RUNNER_KEY
 # anyone with access to a profile:
 kestrel cloud 12                             # prints a viewer link; open it on any device
 ```
@@ -110,11 +110,11 @@ Local REST API, served by the desktop app (`kestrel app --no-window` runs it wit
 
 ```bash
 KEY=$(kestrel apikey)
-curl -H "X-API-Key: $KEY" http://127.0.0.1:4410/v1/profiles
-curl -H "X-API-Key: $KEY" -X POST -d '{"name":"api","os":"windows"}' -H 'Content-Type: application/json' http://127.0.0.1:4410/v1/profiles
-curl -H "X-API-Key: $KEY" -X POST -d '{"headless":true}' -H 'Content-Type: application/json' http://127.0.0.1:4410/v1/profiles/3/start
-curl -H "X-API-Key: $KEY" http://127.0.0.1:4410/v1/profiles/3/status
-curl -H "X-API-Key: $KEY" -X POST http://127.0.0.1:4410/v1/profiles/3/stop        # closes and syncs
+curl -H "X-API-Key: $KEY" http://127.0.0.1:4510/v1/profiles
+curl -H "X-API-Key: $KEY" -X POST -d '{"name":"api","os":"windows"}' -H 'Content-Type: application/json' http://127.0.0.1:4510/v1/profiles
+curl -H "X-API-Key: $KEY" -X POST -d '{"headless":true}' -H 'Content-Type: application/json' http://127.0.0.1:4510/v1/profiles/3/start
+curl -H "X-API-Key: $KEY" http://127.0.0.1:4510/v1/profiles/3/status
+curl -H "X-API-Key: $KEY" -X POST http://127.0.0.1:4510/v1/profiles/3/stop        # closes and syncs
 ```
 
 The other endpoints are `POST /v1/profiles/bulk`, `PATCH`/`DELETE /v1/profiles/{id}`, `GET`/`POST /v1/profiles/{id}/cookies`, and `POST /v1/profiles/{id}/cloud`.
@@ -269,7 +269,7 @@ One MCP server, started with `kestrel mcp`. Claude can open Loft's Camoufox prof
 
 ```bash
 pip install 'kestrel[mcp]'                      # or: uv sync --extra mcp
-kestrel app --no-window                         # the profile API the orchestrator tools use, on :4410
+kestrel app --no-window                         # the profile API the orchestrator tools use, on :4510
 claude mcp add kestrel -- kestrel mcp            # add --no-send for a read-and-draft-only Claude
 ```
 

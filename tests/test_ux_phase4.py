@@ -301,7 +301,7 @@ class Classic:
         elif path == "/profiles/5/kestrel/op":
             out = dict(OPS.get(body["op"], {}), out="")
         elif path == "/apikey":
-            out = dict(base="http://127.0.0.1:4400", key="k")
+            out = dict(base="http://127.0.0.1:4500", key="k")
         elif path == "/profiles" and req.method == "POST":
             code, out = 422, {"detail": [{"loc": ["body", "name"], "type": "string_too_short", "msg": "x", "ctx": {"min_length": 1}}]}
         elif path == "/profiles/bulk":
@@ -411,7 +411,7 @@ def test_classic_readable_errors_banner_and_back_link(browser):
 
 
 def test_classic_login_is_a_form(browser):
-    c = Classic(browser, st=dict(signed_in=False, server="http://127.0.0.1:4400"))
+    c = Classic(browser, st=dict(signed_in=False, server="http://127.0.0.1:4500"))
     p = c.page
     p.wait_for_selector("#em")
     for lab in p.locator("form label").all():

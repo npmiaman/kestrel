@@ -110,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("server", help="run the cloud server")
     s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--port", type=int, default=4400)
+    s.add_argument("--port", type=int, default=4500)
     s.add_argument("--data", default=None, help="data dir (default ~/.kestrel-server)")
     s.add_argument("--db", help="postgresql://user:pass@host/db (default: SQLite in the data dir)")
     s.add_argument("--blobs", help="s3://bucket/prefix (default: files in the data dir; KESTREL_S3_ENDPOINT for non-AWS)")
@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--insecure", action="store_true", help="allow plain HTTP on a non-loopback address")
 
     a = sub.add_parser("app", help="open the desktop app")
-    a.add_argument("--port", type=int, default=4410)
+    a.add_argument("--port", type=int, default=4510)
     a.add_argument("--browser", action="store_true", help="use your browser instead of a native window")
     a.add_argument("--no-window", action="store_true", help="serve only (automation API), open nothing")
 
@@ -230,7 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("action", choices=["serve", "add", "ls", "rm"])
     rn.add_argument("args", nargs="*")
     rn.add_argument("--host", default="127.0.0.1")
-    rn.add_argument("--port", type=int, default=4420)
+    rn.add_argument("--port", type=int, default=4520)
     rn.add_argument("--key", help="runner API key (serve); generated if omitted")
     rn.add_argument("--tls-cert")
     rn.add_argument("--tls-key")
@@ -311,7 +311,7 @@ def main(argv=None) -> None:
         return
 
     if args.cmd in ("register", "login"):
-        server = (args.server or cfg.get("server") or "http://127.0.0.1:4400").rstrip("/")
+        server = (args.server or cfg.get("server") or "http://127.0.0.1:4500").rstrip("/")
         c = Client(server=server, token="", persist=True, ca=args.ca)
         pw = getpass.getpass("password: ")
         if args.cmd == "register":

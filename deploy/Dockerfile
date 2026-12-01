@@ -22,10 +22,10 @@ WORKDIR /home/kestrel
 #   KESTREL_BLOBS   s3://bucket/prefix   (KESTREL_S3_ENDPOINT + AWS_* for non-AWS)
 #   KESTREL_OPEN_SIGNUP=0  (invite-only; the first account still needs no invite)
 ENV KESTREL_DATA=/home/kestrel/data KESTREL_OPEN_SIGNUP=0
-EXPOSE 4400
+EXPOSE 4500
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-    CMD curl -fsS http://127.0.0.1:4400/health || exit 1
+    CMD curl -fsS http://127.0.0.1:4500/health || exit 1
 
 # TLS is terminated by the Caddy reverse proxy (see docker-compose.yml), so the
 # app binds plain HTTP on loopback inside the container network.
-CMD ["kestrel", "server", "--host", "0.0.0.0", "--port", "4400", "--insecure"]
+CMD ["kestrel", "server", "--host", "0.0.0.0", "--port", "4500", "--insecure"]

@@ -14,7 +14,7 @@ It runs your installed `claude` CLI (so it uses your existing Claude login) with
 ln -s "$PWD" ~/.vscode/extensions/kestrel.kestrel-vscode-0.6.1   # then: Developer: Reload Window
 # or: open this folder in VS Code and press F5 (Extension Development Host)
 ```
-Open with **Cmd+Alt+P** (editor, beside Claude Code) or the 🕊 activity-bar icon (sidebar). Both show the same session. The Loft app has to be running: `kestrel app --no-window`.
+Open with **Cmd+Alt+K** (editor, beside Claude Code) or the pixel-K activity-bar icon (sidebar). Both show the same session. The Loft app has to be running: `kestrel app --no-window`.
 
 ## Modes (Shift+Tab cycles)
 | Mode | What Claude can do |
@@ -32,7 +32,7 @@ Open with **Cmd+Alt+P** (editor, beside Claude Code) or the 🕊 activity-bar ic
 Every Kestrel tool has its own card. A card marked **LIVE** acts on Reddit (`send_lead`, `reply_dm`, `reply_engagement`, `post_comment`, `submit_post`, a direct DM/comment with `dry_run` off, or an agent job that sends). **dry run**, **fleet** and **network** badges mark previews, multi-profile calls and proxy checks. The catalog is `media/tools.js`; `tests/test_vscode_tools.py` fails if it and the server's tool list drift apart.
 
 ## The header chip
-Read from the Loft app by the extension itself (not through Claude): **N browsers** running, **Loft app off** when it isn't answering on 127.0.0.1:4410, and a red **N no proxy** when a running profile has none (Reddit would see your own IP).
+Read from the Loft app by the extension itself (not through Claude): **N browsers** running, **Loft app off** when it isn't answering on 127.0.0.1:4510, and a red **N no proxy** when a running profile has none (Reddit would see your own IP).
 
 ## Proxy and limits
 - Proxy: if a profile isn't on one, Claude asks whether to continue without or add one; if you add one it opens Loft so you type the proxy in yourself (Claude never handles proxy credentials). Set `kestrel.requireProxy` to refuse unproxied profiles outright.

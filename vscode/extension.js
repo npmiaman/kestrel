@@ -40,7 +40,7 @@ function folderListing(dir, cap = 80) {
 function resolveKestrel(dir) {
   const set = cfg().get('command');
   if (set) return set;
-  for (const p of [path.join(dir, '.venv', 'bin', 'kestrel'), path.join(dir, 'loft', '.venv', 'bin', 'kestrel')]) if (fs.existsSync(p)) return p;
+  for (const p of [path.join(dir, '.venv', 'bin', 'kestrel'), path.join(dir, 'kestrel', '.venv', 'bin', 'kestrel'), path.join(dir, 'loft', '.venv', 'bin', 'kestrel')]) if (fs.existsSync(p)) return p;
   return 'kestrel';
 }
 const workspaceDir = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir();
@@ -298,7 +298,7 @@ class Fleet {
   async profilesNow() {
     const key = await this.apiKey();
     if (!key) throw new Error('no key');
-    const port = Number(process.env.KESTREL_APP_PORT) || 4410;
+    const port = Number(process.env.KESTREL_APP_PORT) || 4510;
     return new Promise((res, rej) => {
       const r = http.get({ host: '127.0.0.1', port, path: '/v1/profiles', headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
         let b = ''; resp.on('data', d => { b += d; });

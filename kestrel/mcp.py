@@ -66,7 +66,7 @@ class Backend:
     def __init__(self, base: str | None = None, key: str | None = None, *, send: bool = True, allow_governor: bool = False, require_proxy: bool = False,
                  transport: httpx.BaseTransport | None = None, home=None):
         # Claude's side of the network boundary: local control plane, no proxy (see netguard.py)
-        self.base = (base or require_loopback(os.environ.get("KESTREL_API_BASE") or "http://127.0.0.1:4410/v1", "KESTREL_API_BASE")).rstrip("/")
+        self.base = (base or require_loopback(os.environ.get("KESTREL_API_BASE") or "http://127.0.0.1:4510/v1", "KESTREL_API_BASE")).rstrip("/")
         self.key = key or os.environ.get("KESTREL_API_KEY") or _local_key()
         self.send = send
         self.allow_governor = allow_governor
@@ -82,7 +82,7 @@ class Backend:
         try:
             r = self.http.request(method, path, json=body)
         except httpx.ConnectError:
-            raise RuntimeError("The Kestrel app isn't running. Start it with `kestrel app --no-window` (it serves the API on :4410).")
+            raise RuntimeError("The Kestrel app isn't running. Start it with `kestrel app --no-window` (it serves the API on :4510).")
         if r.status_code == 401:
             raise RuntimeError("The Kestrel API key was rejected. It's the one printed by `kestrel apikey` (or set KESTREL_API_KEY).")
         if not r.is_success:

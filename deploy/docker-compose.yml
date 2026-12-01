@@ -44,7 +44,7 @@ services:
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
       KESTREL_OPEN_SIGNUP: "0"
     expose:
-      - "4400"
+      - "4500"
 
   caddy:
     image: caddy:2-alpine

@@ -61,13 +61,13 @@
     "keybindings": [
       {
         "command": "kestrel.open",
-        "key": "ctrl+alt+p",
-        "mac": "cmd+alt+p"
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k"
       },
       {
         "command": "kestrel.newTab",
-        "key": "ctrl+alt+shift+p",
-        "mac": "cmd+alt+shift+p"
+        "key": "ctrl+alt+shift+k",
+        "mac": "cmd+alt+shift+k"
       }
     ],
     "viewsContainers": {

@@ -162,7 +162,7 @@ function render() {
 function renderLogin() {
   $("#app").innerHTML = `<form class="card login" id="loginf" onsubmit="event.preventDefault();login(false)">
     <h2 style="margin-top:0">Sign in to Kestrel</h2>
-    <label for="srv">Server</label><input id="srv" value="${esc(S.server || "http://127.0.0.1:4400")}">
+    <label for="srv">Server</label><input id="srv" value="${esc(S.server || "http://127.0.0.1:4500")}">
     <label for="em">Email</label><input id="em" type="email" autocomplete="username">
     <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
     <details style="margin-top:10px"><summary class="mute small">New account</summary>
@@ -461,7 +461,7 @@ async function renderTeam() {
   <div class="section"><h3>Cloud runners</h3><p class="mute small">Servers that run accounts for you, viewable from any browser or phone. Start one with <code>kestrel runner serve</code>.</p>
   <div class="card"><table><tr><th>Name</th><th>URL</th><th></th></tr>
     ${S.runners.map(r => `<tr><td>${esc(r.name)}</td><td class="small">${esc(r.url)}</td><td style="text-align:right">${admin ? `<button class="b d" aria-label="Remove runner ${esc(r.name)}" onclick="if(confirm('Remove the runner ${esc(r.name).replace(/'/g, "\\'")}? Accounts running on it now keep running until stopped.'))act(()=>api('DELETE','/runners/${r.id}'))">Remove</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="3" class="mute">No runners.</td></tr>`}
-  </table></div>${admin ? `<div class="row" style="margin-top:8px"><input id="r_name" aria-label="Runner name" placeholder="name" style="max-width:140px"><input id="r_url" aria-label="Runner URL" placeholder="https://runner:4420"><input id="r_key" aria-label="Runner key" placeholder="runner key"><button class="b" onclick="act(()=>api('POST','/runners',{name:$('#r_name').value,url:$('#r_url').value,key:$('#r_key').value}))">Add</button></div>` : ""}</div>
+  </table></div>${admin ? `<div class="row" style="margin-top:8px"><input id="r_name" aria-label="Runner name" placeholder="name" style="max-width:140px"><input id="r_url" aria-label="Runner URL" placeholder="https://runner:4520"><input id="r_key" aria-label="Runner key" placeholder="runner key"><button class="b" onclick="act(()=>api('POST','/runners',{name:$('#r_name').value,url:$('#r_url').value,key:$('#r_key').value}))">Add</button></div>` : ""}</div>
 
   <div class="section"><h3>Automation API</h3>
   <div class="card pad small">Local API on this machine: <code>${esc(key.base)}</code><br>Key: <code>${esc(key.key)}</code>

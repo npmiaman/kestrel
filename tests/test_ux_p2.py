@@ -55,28 +55,28 @@ def test_p2_1_remove_member_offers_key_rotation(browser):
 @needs_ui
 def test_p2_1_runners_api_key(browser):  # backup/restore left the dashboard on request (CLI still has them)
     api = FakeApi(state(members=MEMBERS, templates=[dict(id=7, name="EU accounts", settings=dict(os="windows", canvas="noise", tags=["eu"]))],
-                        runners=[dict(id=3, name="Box", url="https://box:4420")]))
-    api.routes[r"GET /apikey"] = {"key": "kestrel_supersecretkey123", "base": "http://127.0.0.1:4410/v1"}
+                        runners=[dict(id=3, name="Box", url="https://box:4520")]))
+    api.routes[r"GET /apikey"] = {"key": "kestrel_supersecretkey123", "base": "http://127.0.0.1:4510/v1"}
     api.routes[r"POST /restore"] = {"profiles": 2, "templates": 1}
     page = open_ui(browser, api, hash="team")
     no_native(page)
     # runners: add + remove
     open_team(page, "Cloud runners")
     page.fill("#r_name", "Second")
-    page.fill("#r_url", "https://two:4420")
+    page.fill("#r_url", "https://two:4520")
     page.fill("#r_key", "rk")
     page.click("button:text-is('Add runner')")
     page.wait_for_timeout(300)
-    assert api.called("POST", "/runners") == [{"name": "Second", "url": "https://two:4420", "key": "rk"}]
+    assert api.called("POST", "/runners") == [{"name": "Second", "url": "https://two:4520", "key": "rk"}]
     page.click("button[aria-label='Remove runner Box']")
     page.click("[role=alertdialog] button:text-is('Remove runner')")
     page.wait_for_timeout(300)
     assert api.called("DELETE", "/runners/3")
     # automation API: base shown, key hidden until asked
     open_settings(page, "Automation API")
-    page.wait_for_selector("text=http://127.0.0.1:4410/v1")
+    page.wait_for_selector("text=http://127.0.0.1:4510/v1")
     body = page.inner_text(SETTINGS_WIN)
-    assert "http://127.0.0.1:4410/v1" in body and "kestrel_supersecretkey123" not in body
+    assert "http://127.0.0.1:4510/v1" in body and "kestrel_supersecretkey123" not in body
     page.click("button:text-is('Show key')")
     assert "kestrel_supersecretkey123" in page.inner_text(SETTINGS_WIN)
     assert page.native == [] and page.errors == []

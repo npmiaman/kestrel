@@ -105,9 +105,9 @@ def test_claudes_side_never_touches_a_proxy_in_the_environment(env_proxy, live_s
 
 
 def test_the_control_plane_must_be_local(monkeypatch):
-    for ok in ("http://127.0.0.1:4410/v1", "http://localhost:4410/v1", "http://[::1]:4410/v1"):
+    for ok in ("http://127.0.0.1:4510/v1", "http://localhost:4510/v1", "http://[::1]:4510/v1"):
         assert require_loopback(ok, "x") == ok
-    for bad in ("http://example.com/v1", "http://10.0.0.5:4410/v1", "https://evil.test/v1"):
+    for bad in ("http://example.com/v1", "http://10.0.0.5:4510/v1", "https://evil.test/v1"):
         with pytest.raises(RuntimeError, match="127.0.0.1"):
             require_loopback(bad, "KESTREL_API_BASE")
     monkeypatch.setenv("KESTREL_API_BASE", "http://example.com/v1")
@@ -129,7 +129,7 @@ def session_with(home, network, pid=8):
 
 def test_require_proxy_refuses_unproxied_and_unconfirmed_sessions(tmp_path, monkeypatch):
     monkeypatch.setenv("KESTREL_API_KEY", "k")
-    b = Backend(base="http://127.0.0.1:4410/v1", key="k", require_proxy=True, home=tmp_path,
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", require_proxy=True, home=tmp_path,
                 transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
     for pid, network in ((8, {"proxied": False, "proxy_name": ""}), (9, None)):
         c = session_with(tmp_path, network, pid)
@@ -146,7 +146,7 @@ def test_require_proxy_refuses_unproxied_and_unconfirmed_sessions(tmp_path, monk
     # without the flag, an unproxied profile is the person's call: it runs, and fleet() says so
     c = session_with(tmp_path, {"proxied": False, "proxy_name": ""}, 11)
     try:
-        loose = Backend(base="http://127.0.0.1:4410/v1", key="k", home=tmp_path, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
+        loose = Backend(base="http://127.0.0.1:4510/v1", key="k", home=tmp_path, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])))
         assert loose.run(11, "find")["ok"] is True
     finally:
         c.close()
@@ -208,7 +208,7 @@ def test_the_loft_browser_goes_through_its_profile_proxy_and_claude_does_not(env
     assert any("reddit-mock.test" in h for h in profile_proxy.hits), profile_proxy.hits   # the browser used the profile's proxy
 
     monkeypatch.setenv("KESTREL_API_KEY", "k")
-    assert Backend(base="http://127.0.0.1:4410/v1", key="k", home=live_session, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[]))).status(7)["state"] == "idle"
+    assert Backend(base="http://127.0.0.1:4510/v1", key="k", home=live_session, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[]))).status(7)["state"] == "idle"
     assert not any("reddit-mock.test" in h for h in env_proxy.hits) and env_proxy.hits == [], env_proxy.hits  # and nothing else did
 
 

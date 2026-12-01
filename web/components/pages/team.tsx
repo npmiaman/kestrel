@@ -185,7 +185,7 @@ export function Runners() {
       {canAdmin && (
         <form className="mt-3 grid gap-2 sm:grid-cols-[160px_1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); add(); }}>
           <Input id="r_name" aria-label="Runner name" placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-          <Input id="r_url" aria-label="Runner address" placeholder="https://runner:4420" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
+          <Input id="r_url" aria-label="Runner address" placeholder="https://runner:4520" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
           <Input id="r_key" aria-label="Runner key" type="password" placeholder="Runner key" value={f.key} onChange={(e) => setF({ ...f, key: e.target.value })} />
           <Button type="submit" disabled={!f.name.trim() || !f.url.trim() || !f.key.trim()}>Add runner</Button>
         </form>

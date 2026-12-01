@@ -274,7 +274,7 @@
     },
     fleet(m) { // the Loft app, seen from the extension host: up/down, browsers running, any running profile with no proxy
       const c = document.getElementById('fleet');
-      if (!m.up) { c.hidden = false; c.className = 'chip bad'; c.textContent = 'Loft app off'; c.title = 'The Loft app is not answering on 127.0.0.1:4410. Start it with `kestrel app --no-window`.'; return; }
+      if (!m.up) { c.hidden = false; c.className = 'chip bad'; c.textContent = 'Loft app off'; c.title = 'The Loft app is not answering on 127.0.0.1:4510. Start it with `kestrel app --no-window`.'; return; }
       c.hidden = !m.running;
       c.className = 'chip ' + (m.noProxy ? 'bad' : 'ok');
       c.textContent = m.running + (m.running === 1 ? ' browser' : ' browsers') + (m.noProxy ? ` · ${m.noProxy} no proxy` : '');

@@ -55,7 +55,7 @@ After=network.target postgresql.service
 EnvironmentFile=/etc/kestrel.env
 # Bind loopback and terminate TLS with Caddy/nginx in front (deploy/Caddyfile),
 # or pass --self-signed <host> / --tls-cert/--tls-key to serve TLS directly.
-ExecStart=/opt/kestrel/bin/kestrel server --host 127.0.0.1 --port 4400
+ExecStart=/opt/kestrel/bin/kestrel server --host 127.0.0.1 --port 4500
 DynamicUser=yes
 Restart=on-failure
 
