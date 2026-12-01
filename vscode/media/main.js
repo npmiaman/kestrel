@@ -272,13 +272,15 @@
       c.hidden = m.kestrel === 'connected';
       if (!c.hidden) { c.textContent = 'kestrel: ' + m.kestrel; c.title = 'The Kestrel MCP server did not start. Is the Loft app running (`kestrel app --no-window`) and the kestrel.command setting right?'; }
     },
-    fleet(m) { // the Loft app, seen from the extension host: up/down, browsers running, any running profile with no proxy
+    fleet(m) { // the Kestrel app, seen from the extension host: up/down, signed in, browsers running, any running profile with no proxy
       const c = document.getElementById('fleet');
-      if (!m.up) { c.hidden = false; c.className = 'chip bad'; c.textContent = 'Loft app off'; c.title = 'The Loft app is not answering on 127.0.0.1:4510. Start it with `kestrel app --no-window`.'; return; }
+      c.onclick = null;
+      if (!m.up) { c.hidden = false; c.className = 'chip bad'; c.textContent = 'Starting Kestrel app…'; c.title = 'The Kestrel app is not answering on 127.0.0.1. The extension starts it (`kestrel app --no-window`); if this stays, check the kestrel.command setting.'; return; }
+      if (m.signin) { c.hidden = false; c.className = 'chip bad btn'; c.textContent = 'Sign in to Kestrel'; c.title = 'The Kestrel app is running but nobody is signed in. Click to open it and sign in or create the first account.'; c.onclick = () => vscode.postMessage({ type: 'openApp' }); return; }
       c.hidden = !m.running;
       c.className = 'chip ' + (m.noProxy ? 'bad' : 'ok');
       c.textContent = m.running + (m.running === 1 ? ' browser' : ' browsers') + (m.noProxy ? ` · ${m.noProxy} no proxy` : '');
-      c.title = m.noProxy ? 'A running profile has no proxy: Reddit sees your own IP. Ask Kestrel to check the proxy.' : 'Loft browsers running now';
+      c.title = m.noProxy ? 'A running profile has no proxy: Reddit sees your own IP. Ask Kestrel to check the proxy.' : 'Kestrel browsers running now';
     },
     blockStart() { thinkingNow = false; closeGroup(); cur = add($('<div class="msg bot tline"></div>')); cur._raw = ''; },
     delta(m) { if (!cur) handlers.blockStart(); cur._raw += m.text; cur.innerHTML = md(splitOptions(cur._raw).body); if (nearBottom()) scroll(); },
@@ -464,7 +466,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.1';
+  const UI_VERSION = '0.6.2';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 

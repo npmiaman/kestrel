@@ -5,7 +5,7 @@ const http = require('node:http');
 const Module = require('node:module');
 
 const vscodeStub = {
-  workspace: { getConfiguration: () => ({ get: k => (k === 'command' ? (global.__kestrelCmd || process.execPath) : undefined) }), workspaceFolders: [] },
+  workspace: { getConfiguration: () => ({ get: k => (k === 'command' ? (global.__kestrelCmd || process.execPath) : k === 'autoStartApp' ? !!global.__autoStart : undefined) }), workspaceFolders: [] },
   window: {}, commands: {}, Uri: {}, ConfigurationTarget: {},
 };
 const load = Module._load;
@@ -35,7 +35,7 @@ test('reports the app up, how many browsers run, and which run without a proxy',
   try {
     const { f, sent } = fleetAgainst(port);
     await f.poll();
-    assert.deepEqual(f.state, { up: true, running: 2, noProxy: 1 });
+    assert.deepEqual(f.state, { up: true, signin: false, running: 2, noProxy: 1 });
     assert.equal(sent.length, 1);
     assert.deepEqual(seen[0], { url: '/v1/profiles', key: 'k-test' });
     await f.poll();
@@ -47,9 +47,9 @@ test('says the app is off when nothing answers, and recovers', async () => {
   const dead = http.createServer(); await new Promise(r => dead.listen(0, '127.0.0.1', r));
   const port = dead.address().port; await new Promise(r => dead.close(r));
   const { f } = fleetAgainst(port);
-  f.state = { up: true, running: 1, noProxy: 0 };
+  f.state = { up: true, signin: false, running: 1, noProxy: 0 };
   await f.poll();
-  assert.deepEqual(f.state, { up: false, running: 0, noProxy: 0 });
+  assert.deepEqual(f.state, { up: false, signin: false, running: 0, noProxy: 0 });
 });
 
 test('a rejected key is forgotten so the next poll fetches a fresh one', async () => {
@@ -75,4 +75,44 @@ test('Stop All Agents detaches the agent of every running profile, and only thos
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').sort();
     assert.deepEqual(calls, ['agent detach 1', 'agent detach 3']);
   } finally { srv.close(); delete global.__kestrelCmd; }
+});
+
+test('an app with nobody signed in is up and asks for sign-in, and keeps its key', async () => {
+  const { srv, port } = await fakeLoft({ detail: 'not signed in' }, 401);
+  try {
+    const { f } = fleetAgainst(port);
+    await f.poll();
+    assert.deepEqual(f.state, { up: true, signin: true, running: 0, noProxy: 0 });
+    assert.equal(f.key, 'k-test');
+  } finally { srv.close(); }
+});
+
+test('when nothing answers past the grace period it starts the app once, then waits before trying again', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kestrel-start-'));
+  const log = path.join(dir, 'calls.log'), script = path.join(dir, 'kestrel');
+  fs.writeFileSync(script, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+  global.__kestrelCmd = script; global.__autoStart = true;
+  const dead = http.createServer(); await new Promise(r => dead.listen(0, '127.0.0.1', r));
+  const port = dead.address().port; await new Promise(r => dead.close(r));
+  try {
+    const { f } = fleetAgainst(port);
+    await f.poll();
+    assert.equal(f.lastStart, 0, 'first refusal: give launchd/systemd its chance to restart it');
+    f.downSince = Date.now() - 13000;                       // still down after the grace period
+    await f.poll(); await f.poll();
+    f.stop();
+    for (let i = 0; i < 50 && !fs.existsSync(log); i++) await new Promise(r => setTimeout(r, 100)); // the app is spawned detached
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [`app --no-window --port ${port}`]);
+  } finally { delete global.__kestrelCmd; delete global.__autoStart; }
+});
+
+test('auto-start can be turned off', async () => {
+  const dead = http.createServer(); await new Promise(r => dead.listen(0, '127.0.0.1', r));
+  const port = dead.address().port; await new Promise(r => dead.close(r));
+  const { f } = fleetAgainst(port);
+  f.downSince = Date.now() - 60000;
+  await f.poll();
+  assert.equal(f.lastStart, 0);
+  f.stop();
 });

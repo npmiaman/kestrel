@@ -274,6 +274,7 @@ class Binding {
       if (t && t !== chat.meta.title) { chat.meta.title = t; chat.meta.updated = Date.now(); this.hub.store.save(chat, true); this.hub.titleChanged(chat); }
     }
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
+    else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
     else if (m.type === 'setMode' || m.type === 'cycleMode') {
       const next = m.type === 'setMode' ? m.mode : MODES[(MODES.indexOf(mode()) + 1) % MODES.length];
       if (MODES.includes(next)) cfg().update('mode', next, vscode.ConfigurationTarget.Global).then(() => this.hub.broadcastState());
@@ -284,13 +285,33 @@ class Binding {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // ---------------------------------------------------------------------------------------------------------------------
-// Watches the Loft app from the extension host (not through Claude): is it up, how many browsers run, and is any running
-// profile without a proxy. Loopback only, direct (no proxy), key from `kestrel apikey`. Feeds the header chip and "Stop agents".
+// Watches the Kestrel app from the extension host (not through Claude): is it up, is someone signed in, how many browsers run,
+// and is any running profile without a proxy. Loopback only, direct (no proxy), key from `kestrel apikey`. Feeds the header
+// chip and "Stop agents". When nothing answers, it starts the app itself (kestrel.autoStartApp), at most once a minute.
+const appPort = () => Number(process.env.KESTREL_APP_PORT) || 4510;
+const START_GAP_MS = 60000;
+// Wait this long after the app first stops answering before starting it, so a supervisor that restarts it (launchd, systemd)
+// gets there first and two copies don't fight over the port.
+const DOWN_GRACE_MS = 12000;
 class Fleet {
-  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; }
+  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, signin: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; this.lastStart = 0; this.downSince = 0; this.recheck = null; }
   start() { this.poll(); this.timer = setInterval(() => this.poll(), 20000); }
-  stop() { clearInterval(this.timer); }
+  stop() { clearInterval(this.timer); clearTimeout(this.recheck); }
   kestrel() { return resolveKestrel(workspaceDir()); }
+  // Start `kestrel app --no-window` detached, so it outlives VS Code. If another copy (e.g. launchd's) wins the port, this one just exits.
+  ensureApp(now = Date.now()) {
+    if (cfg().get('autoStartApp') === false) return false;
+    if (!this.downSince) this.downSince = now;
+    if (now - this.downSince < DOWN_GRACE_MS) { clearTimeout(this.recheck); this.recheck = setTimeout(() => this.poll(), DOWN_GRACE_MS + 500); return false; }
+    if (now - this.lastStart < START_GAP_MS) return false;
+    this.lastStart = now;
+    try {
+      const p = cp.spawn(this.kestrel(), ['app', '--no-window', '--port', String(appPort())], { cwd: workspaceDir(), detached: true, stdio: 'ignore' });
+      p.on('error', () => {}); p.unref();
+    } catch { return false; }
+    clearTimeout(this.recheck); this.recheck = setTimeout(() => this.poll(), 6000);
+    return true;
+  }
   apiKey() {
     if (this.key) return Promise.resolve(this.key);
     return new Promise(res => cp.execFile(this.kestrel(), ['apikey'], { timeout: 8000, cwd: workspaceDir() }, (e, out) => { this.key = e ? null : String(out).trim().split('\n').pop(); res(this.key); }));
@@ -298,11 +319,17 @@ class Fleet {
   async profilesNow() {
     const key = await this.apiKey();
     if (!key) throw new Error('no key');
-    const port = Number(process.env.KESTREL_APP_PORT) || 4510;
     return new Promise((res, rej) => {
-      const r = http.get({ host: '127.0.0.1', port, path: '/v1/profiles', headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
+      const r = http.get({ host: '127.0.0.1', port: appPort(), path: '/v1/profiles', headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
         let b = ''; resp.on('data', d => { b += d; });
-        resp.on('end', () => { if (resp.statusCode === 401) this.key = null; try { resp.statusCode === 200 ? res(JSON.parse(b)) : rej(new Error('status ' + resp.statusCode)); } catch (e) { rej(e); } });
+        resp.on('end', () => {
+          let body = null; try { body = JSON.parse(b); } catch {}
+          if (resp.statusCode === 200 && body) return res(body);
+          // The app answers but no account is signed in: it's up, the person has to sign in. Any other 401 is a stale key.
+          if (resp.statusCode === 401 && body?.detail === 'not signed in') return rej(Object.assign(new Error('not signed in'), { signin: true }));
+          if (resp.statusCode === 401) this.key = null;
+          rej(new Error('status ' + resp.statusCode));
+        });
       });
       r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', rej);
     });
@@ -312,8 +339,14 @@ class Fleet {
     try {
       this.profiles = await this.profilesNow();
       const live = this.profiles.filter(p => p.running);
-      next = { up: true, running: live.length, noProxy: live.filter(p => !p.proxy_host).length };
-    } catch { this.profiles = []; next = { up: false, running: 0, noProxy: 0 }; }
+      next = { up: true, signin: false, running: live.length, noProxy: live.filter(p => !p.proxy_host).length };
+      this.downSince = 0;
+    } catch (e) {
+      this.profiles = [];
+      next = e.signin ? { up: true, signin: true, running: 0, noProxy: 0 } : { up: false, signin: false, running: 0, noProxy: 0 };
+      if (e.signin) this.downSince = 0;
+      if (e.code === 'ECONNREFUSED') this.ensureApp();
+    }
     if (JSON.stringify(next) !== JSON.stringify(this.state)) { this.state = next; this.hub.broadcastFleet(); }
   }
   // Stop every agent that is running (the browsers stay open): the same as `kestrel agent detach ID`. Returns how many it asked.
