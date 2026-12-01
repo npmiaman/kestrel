@@ -533,6 +533,11 @@ def make_app() -> FastAPI:
         c = client()
         return c.clients(team(c))
 
+    @app.post("/v1/clients")
+    def v1_new_client(body: ClientIn):  # the VS Code panel's "/client new <name>"
+        c = client()
+        return c.create_client(team(c), body.name.strip(), body.notes)
+
     @app.post("/api/profiles")
     def create(body: NewProfile):
         c = client()

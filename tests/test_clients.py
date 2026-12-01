@@ -228,3 +228,13 @@ def test_deleting_a_client_with_sessions_says_why(app):
     app.delete(f"/api/profiles/{pid}")
     assert app.delete(f"/api/clients/{acme['id']}").status_code == 200
     assert app.get("/api/state").json()["clients"] == []
+
+
+def test_the_vscode_panel_can_add_a_client_with_the_api_key(app):
+    from kestrel.desktop import api_key
+    h = {"X-API-Key": api_key()}
+    r = app.post("/v1/clients", json={"name": " Acme "}, headers=h)
+    assert r.status_code == 200 and r.json()["name"] == "Acme"
+    assert [c["name"] for c in app.get("/v1/clients", headers=h).json()] == ["Acme"]
+    assert app.post("/v1/clients", json={"name": "acme"}, headers=h).status_code == 409
+    assert app.post("/v1/clients", json={"name": "x"}).status_code == 401  # no key, no client

@@ -467,7 +467,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.6';
+  const UI_VERSION = '0.6.7';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -613,6 +613,7 @@
   }
   handlers.clients = m => { clientsList = m.clients || []; renderClient(); };
   handlers.client = m => { chatClient = m.client || null; renderClient(); };
+  handlers.clientError = m => add($(`<div class="msg err">${esc(m.text)}</div>`));
   handlers.clientNote = m => { closeGroup(); add($(`<div class="worked" data-client-note>💼 ${esc(m.text)}</div>`)); };
 
   // slash commands: actions run at once; prompts drop a starter into the box
@@ -647,14 +648,23 @@
   function renderSlash(q) {
     showSlash('Commands', COMMANDS.filter(([n, d]) => n.startsWith(q) || (q.length > 1 && d.toLowerCase().includes(q))));
   }
+  // "+ New client" / "/client new Acme": made in the Kestrel app, then this chat works for it (owners and admins only)
+  function createClient(name) { closePops(); input.value = ''; input.focus(); vscode.postMessage({ type: 'createClient', name }); }
+  const createRow = name => [`client:new:${name}`, 'Add it in Kestrel and work for it', () => createClient(name), `+ Create client “${name}”`];
+  const newRow = () => ['client:new', 'Add a client and work for it', () => { input.value = '/client new '; input.focus(); slashIdx = 0; renderSlashFor(input.value); }, '+ New client'];
   function renderClientSlash(q) {
-    if (!clientsList.length) {
-      slashList = [];
-      return openPop(slashMenu, `<div class="ph">Client</div><div class="mf">No clients yet. Add them on the Clients page in the Kestrel app.</div>`);
+    const nm = q.match(/^new(?:\s+(.*))?$/i);
+    if (nm) {
+      const name = (nm[1] || '').trim().slice(0, 80);
+      if (!name) { slashList = []; return openPop(slashMenu, `<div class="ph">New client</div><div class="mf">Type the client's name, then press Enter.</div>`); }
+      return showSlash('New client', [createRow(name)]);
     }
-    const cur = chatClient ? chatClient.id : null;
-    showSlash('Client · this chat works for', clientMatches(q).map(c => [`client:${c.id ?? 'all'}`,
-      (c.id === cur ? '✓ ' : '') + (c.id ? 'Only its own browser sessions' : 'Any client, one at a time'), () => pickClient(c.id), `/client ${c.name}`]));
+    const cur = chatClient ? chatClient.id : null, t = q.trim();
+    const hits = clientsList.length ? clientMatches(q) : [];
+    const rows = hits.map(c => [`client:${c.id ?? 'all'}`,
+      (c.id === cur ? '✓ ' : '') + (c.id ? 'Only its own browser sessions' : 'Any client, one at a time'), () => pickClient(c.id), `/client ${c.name}`]);
+    rows.push(t && !hits.length ? createRow(t) : newRow()); // nothing matches what they typed: offer to make it
+    showSlash(clientsList.length ? 'Client · this chat works for' : 'Client · no clients yet', rows);
   }
   // what the box holds decides the menu: "/cl" lists commands, "/client ac" lists clients
   function renderSlashFor(v) {
@@ -673,6 +683,8 @@
   }
   function runSlash(t) {
     const c = t.match(/^\/client(?:\s+(.*))?$/i);
+    const nw = c && c[1] && c[1].match(/^new\s+(.+)$/i);
+    if (nw) { createClient(nw[1].trim().slice(0, 80)); return true; }
     if (c) { // "/client acme" + Enter: pick it when exactly one client matches; otherwise show the list to choose from
       const hits = c[1] ? clientMatches(c[1]) : [];
       if (hits.length === 1) { input.value = ''; pickClient(hits[0].id); return true; }

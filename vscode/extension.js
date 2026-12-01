@@ -273,6 +273,15 @@ class Binding {
         chat.emit({ type: 'clientNote', text: pick ? `Now working for ${pick.name} only` : 'Now working across all clients' });
       } else this.hub.store.save(chat);
     }
+    else if (m.type === 'createClient' && chat) {
+      const name = String(m.name || '').trim().slice(0, 80);
+      if (!name) return;
+      this.hub.fleet.createClient(name).then(c => {
+        chat.meta.client = c;
+        chat.post({ type: 'client', client: c });
+        chat.emit({ type: 'clientNote', text: `Added the client ${c.name}. Now working for ${c.name} only` });
+      }, e => this.webview.postMessage({ type: 'clientError', text: e.message }));
+    }
     else if (m.type === 'setModel') cfg().update('model', m.model || '', vscode.ConfigurationTarget.Global).then(() => this.hub.broadcastState());
     else if (m.type === 'atQuery') this.hub.atItems(m.q || '').then(items => this.webview.postMessage({ type: 'atItems', seq: m.seq, items }));
     else if (m.type === 'pickFiles') this.hub.pickFiles().then(items => items.length && this.webview.postMessage({ type: 'attach', items }));
@@ -330,11 +339,14 @@ class Fleet {
     return new Promise(res => cp.execFile(this.kestrel(), ['apikey'], { timeout: 8000, cwd: workspaceDir() }, (e, out) => { this.key = e ? null : String(out).trim().split('\n').pop(); res(this.key); }));
   }
   profilesNow() { return this.getJson('/v1/profiles'); }
-  async getJson(path) {
+  getJson(path) { return this.request('GET', path); }
+  async request(method, path, payload) {
     const key = await this.apiKey();
     if (!key) throw new Error('no key');
+    const data = payload === undefined ? null : JSON.stringify(payload);
     return new Promise((res, rej) => {
-      const r = http.get({ host: '127.0.0.1', port: appPort(), path, headers: { 'X-API-Key': key }, timeout: 4000 }, resp => {
+      const headers = { 'X-API-Key': key, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) };
+      const r = http.request({ host: '127.0.0.1', port: appPort(), path, method, headers, timeout: 4000 }, resp => {
         let b = ''; resp.on('data', d => { b += d; });
         resp.on('end', () => {
           let body = null; try { body = JSON.parse(b); } catch {}
@@ -342,10 +354,11 @@ class Fleet {
           // The app answers but no account is signed in: it's up, the person has to sign in. Any other 401 is a stale key.
           if (resp.statusCode === 401 && body?.detail === 'not signed in') return rej(Object.assign(new Error('not signed in'), { signin: true }));
           if (resp.statusCode === 401) this.key = null;
-          rej(new Error('status ' + resp.statusCode));
+          rej(Object.assign(new Error(typeof body?.detail === 'string' ? body.detail : 'status ' + resp.statusCode), { status: resp.statusCode }));
         });
       });
       r.on('timeout', () => r.destroy(new Error('timeout'))); r.on('error', rej);
+      r.end(data || undefined);
     });
   }
   async poll() {
@@ -366,6 +379,20 @@ class Fleet {
       if (e.code === 'ECONNREFUSED') this.ensureApp();
     }
     if (JSON.stringify(next) !== JSON.stringify(this.state)) { this.state = next; this.hub.broadcastFleet(); }
+  }
+  // "/client new Acme" in a panel: make the client in the Kestrel app and refresh the list every panel shows.
+  async createClient(name) {
+    try {
+      const c = await this.request('POST', '/v1/clients', { name });
+      await this.poll();
+      if (!this.clients.some(x => x.id === c.id)) { this.clients = [...this.clients, { id: c.id, name: c.name }]; this.hub.broadcastClients?.(); }
+      return { id: c.id, name: c.name };
+    } catch (e) {
+      if (e.status === 403) throw new Error('Only owners and admins can add clients. Ask one to add it on the Clients page.');
+      if (e.status === 409) throw new Error(`There is already a client called "${name}". Pick it with /client ${name}.`);
+      if (e.signin || e.code === 'ECONNREFUSED') throw new Error('The Kestrel app is not ready (signed out or not running), so the client could not be added.');
+      throw e;
+    }
   }
   // Stop every agent that is running (the browsers stay open): the same as `kestrel agent detach ID`. Returns how many it asked.
   async stopAgents() {

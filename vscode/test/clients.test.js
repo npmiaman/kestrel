@@ -47,3 +47,33 @@ test('the extension host keeps the client list and tells the panels when it chan
     f.stop();
   } finally { srv.close(); }
 });
+
+test('a panel can add a client: it is made in the app, and refusals come back as sentences', async () => {
+  let clients = [], status = 200;
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', d => { b += d; });
+    req.on('end', () => {
+      if (req.method === 'POST' && req.url === '/v1/clients') {
+        if (status !== 200) { res.writeHead(status, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ detail: 'needs role owner/admin' })); }
+        const c = { id: clients.length + 1, name: JSON.parse(b).name };
+        clients.push(c); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(c));
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/v1/clients' ? clients : []));
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    process.env.KESTREL_APP_PORT = String(srv.address().port);
+    let told = 0;
+    const f = new Fleet({ broadcastFleet() {}, broadcastClients() { told++; } });
+    f.key = 'k';
+    assert.deepEqual(await f.createClient('Acme'), { id: 1, name: 'Acme' });
+    assert.deepEqual(f.clients, [{ id: 1, name: 'Acme' }]); assert.ok(told >= 1, 'every panel hears about it');
+    status = 403;
+    await assert.rejects(f.createClient('Beta'), /Only owners and admins can add clients/);
+    status = 409;
+    await assert.rejects(f.createClient('Acme'), /already a client called "Acme"/);
+    f.stop();
+  } finally { srv.close(); }
+});

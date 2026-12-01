@@ -44,12 +44,12 @@ def test_slash_client_lists_every_client(panel):
     assert "/client" in rows(panel)
     panel.keyboard.press("Enter")  # picks /client: the box becomes "/client " and the menu lists the clients
     assert panel.input_value("#in") == "/client "
-    assert rows(panel) == ["/client All clients", "/client Acme", "/client Beta Co", "/client Acme Labs"]
+    assert rows(panel) == ["/client All clients", "/client Acme", "/client Beta Co", "/client Acme Labs", "+ New client"]
 
 
 def test_typing_narrows_the_list_and_enter_picks(panel):
     panel.fill("#in", "/client be")
-    assert rows(panel) == ["/client Beta Co"]
+    assert rows(panel) == ["/client Beta Co", "+ New client"]
     panel.keyboard.press("Enter")
     assert sent(panel, "setClient") == [{"type": "setClient", "id": 2}]
     assert panel.inner_text("#client") == "💼 Beta Co" and panel.input_value("#in") == ""
@@ -58,7 +58,7 @@ def test_typing_narrows_the_list_and_enter_picks(panel):
 
 def test_arrows_choose_among_several_matches(panel):
     panel.fill("#in", "/client acme")
-    assert rows(panel) == ["/client Acme", "/client Acme Labs"]
+    assert rows(panel) == ["/client Acme", "/client Acme Labs", "+ New client"]
     panel.keyboard.press("ArrowDown")
     panel.keyboard.press("Enter")
     assert sent(panel, "setClient")[-1]["id"] == 3
@@ -68,7 +68,7 @@ def test_all_clients_goes_back_to_working_across_them(panel):
     panel.evaluate("() => window.postMessage({ type: 'client', client: { id: 1, name: 'Acme' } }, '*')")
     panel.wait_for_function("document.getElementById('client').textContent.includes('Acme')")
     panel.fill("#in", "/client all")
-    assert rows(panel) == ["/client All clients"]
+    assert rows(panel) == ["/client All clients", "+ New client"]
     panel.keyboard.press("Enter")
     assert sent(panel, "setClient")[-1] == {"type": "setClient", "id": None}
     assert panel.inner_text("#client") == "💼 All clients"
@@ -79,9 +79,35 @@ def test_the_switch_shows_in_the_chat(panel):
     panel.wait_for_selector("[data-client-note]:has-text('Now working for Acme only')")
 
 
-def test_no_clients_yet_says_where_to_add_them(panel):
+def test_no_clients_yet_offers_to_add_one(panel):
     panel.evaluate("() => window.postMessage({ type: 'clients', clients: [] }, '*')")
     panel.fill("#in", "/client ")
-    panel.wait_for_selector("#slashMenu:has-text('No clients yet')")
+    panel.wait_for_selector("#slashMenu:has-text('no clients yet')")
+    assert rows(panel) == ["+ New client"]
+    panel.keyboard.press("Enter")  # "+ New client": asks for the name
+    assert panel.input_value("#in") == "/client new "
+    panel.wait_for_selector("#slashMenu:has-text(\"Type the client's name\")")
+    panel.keyboard.press("Enter")  # no name yet: nothing happens
+    assert not sent(panel, "createClient")
+    panel.type("#in", "Acme Inc")
+    assert rows(panel) == ["+ Create client “Acme Inc”"]
     panel.keyboard.press("Enter")
-    assert not sent(panel, "setClient") and not sent(panel, "send")
+    assert sent(panel, "createClient") == [{"type": "createClient", "name": "Acme Inc"}]
+    assert panel.input_value("#in") == "" and not sent(panel, "send")
+
+
+def test_a_name_that_matches_no_client_can_be_created_from_the_list(panel):
+    panel.fill("#in", "/client gamma")
+    assert rows(panel) == ["+ Create client “gamma”"]
+    panel.fill("#in", "/client ac")
+    assert rows(panel)[-1] == "+ New client"  # something matches: no "create ac", but adding one is still there
+    panel.keyboard.press("Escape")
+    panel.fill("#in", "/client new Gamma Co")  # typed in one go, menu closed
+    panel.evaluate("() => document.getElementById('slashMenu').hidden = true")
+    panel.press("#in", "Enter")
+    assert sent(panel, "createClient")[-1] == {"type": "createClient", "name": "Gamma Co"}
+
+
+def test_a_refused_client_says_why(panel):
+    panel.evaluate("() => window.postMessage({ type: 'clientError', text: 'Only owners and admins can add clients.' }, '*')")
+    panel.wait_for_selector(".msg.err:has-text('Only owners and admins can add clients.')")

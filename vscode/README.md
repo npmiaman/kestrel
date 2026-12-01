@@ -19,6 +19,7 @@ Open with **Cmd+Alt+K** (editor, beside Claude Code) or the pixel-K activity-bar
 ## Clients
 Kestrel runs outreach for the agency's clients, and each client has its own browser sessions (each on its own proxy). Every chat works either for **one client** or for **all clients**:
 - **`/client`** lists the clients; type to narrow it (`/client acme`), Enter picks. `/client all` goes back to all clients. The 💼 button under the message box does the same.
+- **`/client new Acme`** (or **+ New client** at the end of the list) adds a client in Kestrel and switches the chat to it. If what you typed matches no client, the list offers to create it. Owners and admins only.
 - With one client chosen, `kestrel mcp` starts with `--client ID`: every tool refuses other clients' sessions, so one client's account is never used for another. The chat shows "Now working for …" where you switched.
 - With all clients, Claude calls `clients()` first, works client by client on each one's own sessions, and reports per client.
 
