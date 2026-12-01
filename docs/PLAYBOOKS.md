@@ -56,7 +56,7 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 1. `extension_status()`: Profiles can't be created until the Kestrel extension is installed.
 2. `extension_install()`: Only if `installed` was false. Safe to repeat.
 3. `profile_create(name='Reddit 3', proxy='http://user:pass@host:port', proxy_name='resi-3', tags=['reddit'])`: One profile per account, each with its OWN proxy (accounts sharing an IP get linked).
-4. `profile_start(id='<id>', headless=False)`: Opens it in Camoufox with the agent attached. Headed is safer on real Reddit.
+4. `profile_start(id='<id>')`: Opens its browser in a normal window, with the agent attached.
 5. `agent_status(id='<id>')`: Poll until it answers (the browser takes a few seconds). A 'not running' error just means keep waiting.
 6. **You (the person):** Sign in to Reddit in the browser window with the account's username and password. Never ask for or type the password yourself. Google/Apple sign-in is blocked, since Kestrel only opens Reddit.
 7. `agent_job(id='<id>', kind='doctor')`: Checks Reddit's page markup still matches the agent's selectors. Do this on every new account before sending anything.
@@ -261,7 +261,7 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 **When:** The user says 'run the campaign', 'work all accounts', or has more than one account.
 
 1. `profiles()`: Which accounts exist, and which are running (`live`).
-2. `profiles_start(ids=['<id1>', '<id2>', '<id3>'], headless=False)`: Start the accounts you need together: staggered, then it waits until each answers. Each must have its OWN proxy: the result warns about shared or missing ones. At most KESTREL_MAX_LIVE_PROFILES run at a time.
+2. `profiles_start(ids=['<id1>', '<id2>', '<id3>'])`: Start the accounts you need together: staggered, then it waits until each answers. Each must have its OWN proxy: the result warns about shared or missing ones. At most KESTREL_MAX_LIVE_PROFILES run at a time.
 3. `agent_op(id='<id>', op='team_pull')`: Give a new account the team's shared product, subreddits and template instead of redoing setup (repeat per account).
 4. `fleet_dispatch(tasks=[{'id': '<id1>', 'kind': 'run', 'args': {'mode': 'find', 'minutes': 30}}, {'id': '<id2>', 'kind': 'run', 'args': {'mode': 'find', 'minutes': 30}}, {'id': '<id3>', 'kind': 'replies'}])`: Different jobs on different accounts in one call, e.g. find on two, collect replies on the third. A busy or missing one is reported, it doesn't stop the others.
 5. `fleet_wait(seconds=90)`: Wait until they are all idle. Repeat while `still_running` is not empty.

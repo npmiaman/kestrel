@@ -47,19 +47,19 @@ export function AddAccount({ open, onClose, client }: { open: boolean; onClose: 
   const [busy, setBusy] = React.useState(false); const [err, setErr] = React.useState("");
   const x = useExtension(open);
   async function go() {
-    const problem = proxyProblem(px) || (client && !px.host.trim() ? "Add this session's proxy. Every browser session for a client runs on its own proxy." : "");
+    const problem = proxyProblem(px) || (client && !px.host.trim() ? "Add a proxy for this browser." : "");
     if (problem) return setErr(problem);
     setBusy(true);
     const ok = await act(() => api("POST", "/profiles", { name: name.trim(), os: s.host_os, canvas: "real", proxy: proxyUrl(px), proxy_name: px.name.trim(), start_url: "https://www.reddit.com/login", client_id: client?.id }), `Added ${name.trim()}${client ? ` to ${client.name}` : ""}`);
     setBusy(false); if (ok) { setName(""); setPx(emptyProxy()); setErr(""); onClose(); }
   }
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Add a browser session for ${client.name}` : "Add an account"} description={client ? "A browser with its own identity, its own cookies and its own proxy. The identity stays the same for its whole life." : "Each account gets its own browser identity that stays the same for its whole life."}>
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Add a browser for ${client.name}` : "Add an account"} description={client ? "It gets its own proxy." : "Each account gets its own browser identity that stays the same for its whole life."}>
       {x.ext?.installed === false && x.ext.required !== false ? <InstallExtension x={x} onClose={onClose} /> :
       <form noValidate onSubmit={(e) => { e.preventDefault(); go(); }} className="space-y-4">
         <Field label="Name"><Input id="n_name" value={name} onChange={(e) => setName(e.target.value)} placeholder={client ? `${client.name} 1` : "Reddit 1"} autoFocus /></Field>
         <div className="rounded-lg border border-line p-3">
-          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">{client ? "· required, one per session" : "· strongly recommended, one per account"}</span></div>
+          <div className="mb-2 text-sm font-medium">Proxy <span className="font-normal text-mute">{client ? "· required" : "· strongly recommended, one per account"}</span></div>
           <ProxyFields value={px} onChange={(f) => { setPx(f); setErr(""); }} />
         </div>
         {err && <p role="alert" className="rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">{err}</p>}

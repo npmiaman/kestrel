@@ -77,7 +77,7 @@ PLAYBOOKS: dict[str, dict] = {
             S("extension_status", "Profiles can't be created until the Kestrel extension is installed."),
             S("extension_install", "Only if `installed` was false. Safe to repeat."),
             S("profile_create", "One profile per account, each with its OWN proxy (accounts sharing an IP get linked).", name="Reddit 3", proxy="http://user:pass@host:port", proxy_name="resi-3", tags=["reddit"]),
-            S("profile_start", "Opens it in Camoufox with the agent attached. Headed is safer on real Reddit.", id="<id>", headless=False),
+            S("profile_start", "Opens its browser in a normal window, with the agent attached.", id="<id>"),
             S("agent_status", "Poll until it answers (the browser takes a few seconds). A 'not running' error just means keep waiting.", id="<id>"),
             HUMAN("Sign in to Reddit in the browser window with the account's username and password. Never ask for or type the password yourself. "
                   "Google/Apple sign-in is blocked, since Kestrel only opens Reddit."),
@@ -253,7 +253,7 @@ PLAYBOOKS: dict[str, dict] = {
         "when": "The user says 'run the campaign', 'work all accounts', or has more than one account.",
         "steps": [
             S("profiles", "Which accounts exist, and which are running (`live`)."),
-            S("profiles_start", "Start the accounts you need together: staggered, then it waits until each answers. Each must have its OWN proxy: the result warns about shared or missing ones. At most KESTREL_MAX_LIVE_PROFILES run at a time.", ids=["<id1>", "<id2>", "<id3>"], headless=False),
+            S("profiles_start", "Start the accounts you need together: staggered, then it waits until each answers. Each must have its OWN proxy: the result warns about shared or missing ones. At most KESTREL_MAX_LIVE_PROFILES run at a time.", ids=["<id1>", "<id2>", "<id3>"]),
             AO("team_pull", "Give a new account the team's shared product, subreddits and template instead of redoing setup (repeat per account)."),
             S("fleet_dispatch", "Different jobs on different accounts in one call, e.g. find on two, collect replies on the third. A busy or missing one is reported, it doesn't stop the others.", tasks=[{"id": "<id1>", "kind": "run", "args": {"mode": "find", "minutes": 30}}, {"id": "<id2>", "kind": "run", "args": {"mode": "find", "minutes": 30}}, {"id": "<id3>", "kind": "replies"}]),
             S("fleet_wait", "Wait until they are all idle. Repeat while `still_running` is not empty.", seconds=90),

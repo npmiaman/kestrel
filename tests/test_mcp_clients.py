@@ -260,3 +260,17 @@ def test_already_handled_splits_the_list_into_handled_and_free(tmp_path):
     with pytest.raises(RuntimeError, match="kind must be"):
         live_backend(tmp_path).already_handled("email", ["x"])
     assert live_backend(tmp_path).already_handled("dm", []) == {"handled": {}, "free": []}
+
+
+
+def test_every_browser_claude_opens_is_a_real_window(tmp_path, monkeypatch):
+    import inspect
+    srv = build_server(backend(tmp_path))
+    tools = {t.name: t for t in asyncio.run(srv.list_tools())}
+    for name in ("profile_start", "profiles_start", "client_run"):
+        assert "headless" not in json.dumps(getattr(tools[name], "input_schema", None) or getattr(tools[name], "inputSchema")), name  # Claude can't ask for a hidden browser
+    from kestrel import mcp_server
+    monkeypatch.delenv("KESTREL_HEADLESS", raising=False)
+    assert mcp_server._hidden() is False  # Claude's own reading of Reddit opens a window you can watch
+    monkeypatch.setenv("KESTREL_HEADLESS", "1")
+    assert mcp_server._hidden() is True  # servers and tests can still hide it

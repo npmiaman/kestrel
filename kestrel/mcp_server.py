@@ -77,6 +77,12 @@ def _preview_limits(profile_dir: Optional[str], what: str, user: str = "") -> di
 def _no_send() -> dict:
     return {"ok": False, "error": "This server was started with --no-send, so live comments and DMs are refused (dry_run=True still works)."}
 
+def _hidden() -> bool:
+    """Claude's reading of Reddit opens in a normal window, like every Kestrel browser, so you can watch it. Servers and tests set
+    KESTREL_HEADLESS=1 to hide it."""
+    return os.environ.get("KESTREL_HEADLESS") == "1"
+
+
 def _client_scoped() -> dict:
     return {"ok": False, "error": "This chat works for one client, and the standalone profile isn't one of its sessions. Send from the client's "
                                   "own sessions instead (send_lead / post_comment). dry_run=True still works."}
@@ -163,7 +169,7 @@ def browse_reddit_feed(subreddit: str = "webdev", sort: str = "hot", max_posts: 
         return {"ok": False, "error": "subreddit must be a bare subreddit name (letters, digits, _) and sort one of hot/new/top/rising."}
     root, _, user_data = _resolve_paths(profile_dir)
     info = _get_profile_info(profile_dir)
-    opts = prepare_launch(info, user_data, headless=True)
+    opts = prepare_launch(info, user_data, headless=_hidden())
     target_url = f"https://www.reddit.com/r/{subreddit}/{sort}/"
 
     with Camoufox(**opts) as context:
@@ -208,7 +214,7 @@ def read_reddit_thread(url: str, dwell_seconds: int = 12, profile_dir: Optional[
         return bad
     root, _, user_data = _resolve_paths(profile_dir)
     info = _get_profile_info(profile_dir)
-    opts = prepare_launch(info, user_data, headless=True)
+    opts = prepare_launch(info, user_data, headless=_hidden())
 
     with Camoufox(**opts) as context:
         install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
@@ -289,7 +295,7 @@ def _live_comment(thread_url: str, comment_text: str, profile_dir: Optional[str]
     root, _, user_data = _resolve_paths(profile_dir)
     limits = _limits_state(root)
     info = _get_profile_info(profile_dir)
-    opts = prepare_launch(info, user_data, headless=True)
+    opts = prepare_launch(info, user_data, headless=_hidden())
 
     with Camoufox(**opts) as context:
         install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
@@ -431,7 +437,7 @@ def _live_dm(clean_user: str, message: str, profile_dir: Optional[str]) -> dict:
     root, _, user_data = _resolve_paths(profile_dir)
     limits = _limits_state(root)
     info = _get_profile_info(profile_dir)
-    opts = prepare_launch(info, user_data, headless=True)
+    opts = prepare_launch(info, user_data, headless=_hidden())
 
     with Camoufox(**opts) as context:
         install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser

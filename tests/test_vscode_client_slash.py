@@ -126,14 +126,14 @@ def test_the_live_chip_counts_whos_working_and_opens_the_drawer(panel):
          [{"kind": "dm", "target": "alice", "status": "done", "profile": "acme-2", "client_id": 1, "subreddit": "saas", "updated": now - 120},
           {"kind": "comment", "target": "/r/x/comments/1/t", "title": "Need a CRM", "status": "claimed", "profile": "beta-1", "client_id": 2, "updated": now}])
     panel.wait_for_selector("#live:not([hidden])")
-    assert panel.inner_text("#live").strip() == "2 working" and panel.locator("#live svg").count() == 1
+    assert panel.inner_text("#live").strip() == "2 running" and panel.locator("#live svg").count() == 1
     panel.click("#live")
     text = panel.inner_text("#livePanel")
     assert "acme-1 (Acme): Messaging u/bob" in text and "beta-1 (Beta Co): Browsing r/x" in text
     assert "acme-2 DMed u/alice · r/saas" in text and 'beta-1 is commenting on "Need a CRM"' in text
     # a chat for one client shows that client's work only
     panel.evaluate("() => window.postMessage({ type: 'client', client: { id: 1, name: 'Acme' } }, '*')")
-    panel.wait_for_function("document.getElementById('live').textContent.includes('1 working')")
+    panel.wait_for_function("document.getElementById('live').textContent.includes('1 running')")
     text = panel.inner_text("#livePanel")
     assert "acme-1" in text and "beta-1" not in text
     panel.mouse.click(5, 400)  # clicking elsewhere closes it
@@ -143,9 +143,9 @@ def test_the_live_chip_counts_whos_working_and_opens_the_drawer(panel):
 def test_nobody_working_says_live_and_nothing_yet(panel):
     live(panel, [], [])
     panel.wait_for_selector("#live:not([hidden])")
-    assert panel.inner_text("#live").strip() == "Live"
+    assert panel.inner_text("#live").strip() == "Right now"
     panel.click("#live")
-    assert "Nobody is working right now." in panel.inner_text("#livePanel") and "Nothing yet." in panel.inner_text("#livePanel")
+    assert "Nothing is running." in panel.inner_text("#livePanel") and "Nothing yet." in panel.inner_text("#livePanel")
 
 
 # ---- Home (dashboard) <-> Agent (chat) ----
@@ -189,15 +189,15 @@ def test_the_button_swaps_between_home_and_agent(panel):
 def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
     home(panel)
     text = panel.inner_text("#dash")
-    for want in ("1\nworking", "1/2\nbrowsers open", "3/40\nDMs today", "1 session without a proxy", "B2B SaaS retainer",
-                 "2 sessions · 3 DMs today · 1 comment today", "Acme 1 Messaging u/bob", "Not filed under a client", "Acme 1 DMed u/alice"):
+    for want in ("1\nrunning", "1/2\nopen browsers", "3/40\nDMs today", "1 browser has no proxy.", "B2B SaaS retainer",
+                 "2 browsers · 3 DMs today · 1 comment today", "Acme 1 Messaging u/bob", "No client", "Right now", "Acme 1 DMed u/alice"):
         assert want.lower() in text.lower(), want  # section headings are upper-cased by CSS
-    assert panel.inner_text("[data-client-card='Acme'] .dpill") == "1 working"
+    assert panel.inner_text("[data-client-card='Acme'] .dpill") == "Running"
     assert "Acme 2" not in text  # sessions show once a card is opened
     panel.click("[data-client-card='Acme'] [data-act='toggle']")
     text = panel.inner_text("[data-client-card='Acme']")
     assert "Acme 1 US 10\nMessaging u/bob" in text  # working beats "open": it says what it's doing
-    assert "Acme 2 US 11\nIn use by Priya" in text
+    assert "Acme 2 US 11\nPriya is using it" in text
     if (d := __import__("os").environ.get("KESTREL_UX_SHOTS")):
         panel.evaluate("() => document.body.style.cssText = 'background:#1e1e1e;color:#ccc;font-family:system-ui'")
         panel.screenshot(path=f"{d}/vscode-dashboard.png", full_page=True)
@@ -206,25 +206,27 @@ def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
 def test_a_client_that_isnt_ready_shows_whats_next(panel):
     home(panel)
     beta = panel.locator("[data-client-card='Beta Co']")
-    assert beta.locator(".dpill").inner_text() == "Needs its product"
+    assert beta.locator(".dpill").inner_text() == "No product"
     steps = beta.locator(".dstep").all_inner_texts()
     assert len(steps) == 3  # sessions, product, agent
-    assert "1 browser session" in steps[0] and "Set up what they sell" in steps[1] and "Start the agent" in steps[2]
+    assert "1 browser" in steps[0] and "Add what they sell" in steps[1] and "Start" in steps[2]
     assert beta.locator(".dstep.next [data-act='setup']").count() == 1 and beta.locator("[data-act='run']").count() == 0
     beta.locator("[data-act='setup']").click()
-    assert panel.input_value("#in") == "Set up what Beta Co sells, from their website: " and not sent(panel, "send")
+    assert panel.input_value("#in") == "Here is what Beta Co sells (their website): " and not sent(panel, "send")
 
 
 def test_add_sessions_from_a_proxy_list_goes_to_kestrel_not_the_chat(panel):
     home(panel)
     panel.click("[data-client-card='Beta Co'] [data-act='add']")
-    assert panel.locator("#modal").is_visible() and panel.inner_text("#mtitle") == "Add browser sessions for Beta Co"
-    assert panel.input_value("#mname") == "Beta Co {n}" and panel.is_disabled("#mgo")
+    assert panel.locator("#modal").is_visible() and panel.inner_text("#mtitle") == "Add browsers for Beta Co"
+    assert panel.inner_text("#mdesc") == "Paste proxies, one per line. Each proxy gets its own browser."
+    assert panel.input_value("#mname") == "Beta Co" and panel.is_disabled("#mgo")
+    assert panel.locator("#mlabel").count() == 0 and "{n}" not in panel.inner_text("#modal")  # nothing technical on show
     panel.fill("#mproxies", "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p")
-    assert panel.inner_text("#mcount") == "2 proxies → 2 browser sessions" and panel.inner_text("#mgo") == "Create 2"
-    panel.fill("#mlabel", "US resi")
+    assert panel.inner_text("#mcount") == "2 proxies = 2 browsers" and panel.inner_text("#mgo") == "Add 2 browsers"
+    assert panel.inner_text("#mprev") == "Named Beta Co 1, Beta Co 2"
     panel.click("#mgo")
-    assert sent(panel, "bulkSessions") == [{"type": "bulkSessions", "cid": 2, "proxies": "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p", "name": "Beta Co {n}", "proxy_name": "US resi"}]
+    assert sent(panel, "bulkSessions") == [{"type": "bulkSessions", "cid": 2, "proxies": "1.2.3.4:8080:u:p\n\n# provider\n5.6.7.8:8080:u:p", "name": "Beta Co {n}", "proxy_name": ""}]
     assert not sent(panel, "send"), "proxy credentials never go to Claude"
     panel.evaluate("() => window.postMessage({ type: 'bulkResult', ok: false, error: 'Line 2 repeats line 1: each session needs its own proxy.' }, '*')")
     panel.wait_for_selector("#merr:has-text('Line 2 repeats line 1')")
@@ -232,7 +234,7 @@ def test_add_sessions_from_a_proxy_list_goes_to_kestrel_not_the_chat(panel):
     panel.click("#mgo")
     panel.evaluate("() => window.postMessage({ type: 'bulkResult', ok: true, created: 2 }, '*')")
     panel.wait_for_selector("#modal", state="hidden")
-    assert "Added 2 browser sessions to Beta Co." in panel.inner_text("#dash")
+    assert "Added 2 browsers to Beta Co." in panel.inner_text("#dash")
 
 
 def test_the_add_dialog_closes_with_escape_or_cancel(panel):
@@ -250,7 +252,7 @@ def test_start_agent_switches_to_the_chat_for_that_client_with_the_request_typed
     panel.click("[data-client-card='Acme'] [data-act='run']")
     assert panel.inner_text("#view").strip() == "Home" and panel.locator("#log").is_visible()
     assert sent(panel, "setClient")[-1] == {"type": "setClient", "id": 1}
-    assert panel.input_value("#in") == "Start the agent on all of Acme's sessions (find mode), then tell me what each one is doing."
+    assert panel.input_value("#in") == "Start all of Acme's browsers and find people for them."
     assert not sent(panel, "send"), "typed for you, never sent behind your back"
 
 
@@ -286,7 +288,7 @@ def test_a_client_with_no_sessions_has_one_clear_next_step(panel):
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
     card = panel.locator("[data-client-card='Ishit']")
     card.wait_for()
-    assert card.locator(".dpill").inner_text() == "Needs sessions"
+    assert card.locator(".dpill").inner_text() == "No browsers"
     assert card.locator("[data-act='add']").count() == 1 and card.locator("[data-act='run']").count() == 0
     card.locator("[data-act='add']").click()
-    assert panel.inner_text("#mtitle") == "Add browser sessions for Ishit"
+    assert panel.inner_text("#mtitle") == "Add browsers for Ishit"

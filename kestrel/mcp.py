@@ -761,11 +761,11 @@ def register(srv, backend: Backend) -> None:
             raise RuntimeError(str(e.args[0]))
 
     @tool
-    def client_run(client: str | None = None, mode: str = "find", minutes: float | None = None, headless: bool = False) -> dict:
+    def client_run(client: str | None = None, mode: str = "find", minutes: float | None = None) -> dict:
         """Start the agent on ALL of one client's browser sessions at once: opens the ones that aren't open (up to the running-browser
         limit) and runs `mode` (find, dm, full...) on each. `client` is a name or id (omit it in a chat locked to one client). Returns,
         per session, running / started / waiting for a slot / skipped and why. Check its product first (agent_op product_show)."""
-        return b.client_run(client, mode, minutes, headless)
+        return b.client_run(client, mode, minutes)
 
     @tool
     def client_stop(client: str | None = None, close_browsers: bool = False) -> dict:
@@ -796,9 +796,9 @@ def register(srv, backend: Backend) -> None:
         return b.clients()
 
     @tool
-    def profile_start(id: int, headless: bool = False) -> dict:
-        """Launch a profile in Camoufox with the Kestrel agent attached, and wait (up to 60s) until it is running. Returns the agent's status, so there is no need to poll agent_status afterwards. Headed is safer on real Reddit; headless is for servers."""
-        return b.profile_start(id, headless, wait=60.0)
+    def profile_start(id: int) -> dict:
+        """Open a profile's browser in a normal window on this computer, with the Kestrel agent attached, and wait (up to 60s) until it is running. Returns the agent's status, so there is no need to poll agent_status afterwards."""
+        return b.profile_start(id, wait=60.0)
 
     @tool
     def shared_limits() -> dict:
@@ -885,9 +885,9 @@ def register(srv, backend: Backend) -> None:
         return b.review_queue(limit)
 
     @tool
-    def profiles_start(ids: list[int], headless: bool = False, stagger_seconds: float = 6.0, wait_seconds: float = 45.0) -> dict:
+    def profiles_start(ids: list[int], stagger_seconds: float = 6.0, wait_seconds: float = 45.0) -> dict:
         """Start several profiles at once, one after another (staggered), and wait until each answers. Each should have its OWN proxy: the result warns about accounts that share one or have none. Limited to KESTREL_MAX_LIVE_PROFILES running at a time."""
-        return b.profiles_start(ids, headless, stagger_seconds, wait_seconds)
+        return b.profiles_start(ids, stagger=stagger_seconds, wait=wait_seconds)
 
     @tool
     def profiles_stop(ids: list[int]) -> list[dict]:

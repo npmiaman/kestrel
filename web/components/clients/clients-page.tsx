@@ -32,16 +32,16 @@ function ClientDialog({ open, client, onClose, onDeleted }: { open: boolean; cli
   };
   const del = async () => {
     if (!client) return;
-    if (await confirm({ title: `Delete ${client.name}?`, body: "The client and its notes are removed. It has no browser sessions left, so no browser data is lost.", action: "Delete client", danger: true }))
+    if (await confirm({ title: `Delete ${client.name}?`, body: "The client and its notes are removed. It has no browsers left, so nothing else is lost.", action: "Delete client", danger: true }))
       act(() => api("DELETE", `/clients/${client.id}`), `Deleted ${client.name}`).then((ok) => { if (ok) { onClose(); onDeleted?.(); } });
   };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Edit ${client.name}` : "New client"} description="A client has its own browser sessions, each with its own identity and its own proxy.">
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={client ? `Edit ${client.name}` : "New client"} description="Each client gets its own browsers.">
       <form noValidate onSubmit={(e) => { e.preventDefault(); if (name.trim()) save(); }} className="space-y-4">
         <Field label="Name"><Input id="c_name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Acme Inc" autoFocus /></Field>
         <Field label="Notes" hint="Anything the team should know: the brief, contacts, what's in scope."><Textarea id="c_notes" value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} /></Field>
         <div className="flex items-center gap-2 pt-1">
-          {client && <Button type="button" variant="danger" disabled={sessions > 0} title={sessions ? `Move or delete its ${sessions} browser session${sessions === 1 ? "" : "s"} first` : undefined} onClick={del}>Delete</Button>}
+          {client && <Button type="button" variant="danger" disabled={sessions > 0} title={sessions ? `Delete its ${sessions} browser${sessions === 1 ? "" : "s"} first` : undefined} onClick={del}>Delete</Button>}
           <span className="flex-1" />
           <Button type="button" onClick={onClose}>Cancel</Button>
           <Button id="c_go" type="submit" variant="primary" loading={busy} disabled={!name.trim()}>{client ? "Save" : "Create client"}</Button>
@@ -57,32 +57,26 @@ const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? on
  * repeats, proxies another session already uses) before it creates anything. */
 function AddFromProxies({ c, open, onClose }: { c: Client; open: boolean; onClose: () => void }) {
   const { act } = useKestrel();
-  const [list, setList] = React.useState(""); const [name, setName] = React.useState(""); const [label, setLabel] = React.useState("");
+  const [list, setList] = React.useState(""); const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => { if (open) { setList(""); setName(`${c.name} {n}`); setLabel(""); } }, [open, c.name]);
+  React.useEffect(() => { if (open) { setList(""); setName(c.name); } }, [open, c.name]);
   const n = list.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#")).length;
+  const base = name.trim() || "Browser";
   const go = async () => {
     setBusy(true);
-    const ok = await act(() => api("POST", `/clients/${c.id}/sessions`, { proxies: list, name: name.trim(), proxy_name: label.trim() }),
-      `Added ${count(n, "browser session")} to ${c.name}`);
+    const ok = await act(() => api("POST", `/clients/${c.id}/sessions`, { proxies: list, name: `${base} {n}`, proxy_name: "" }), `Added ${count(n, "browser")} to ${c.name}`);
     setBusy(false); if (ok) onClose();
   };
   return (
-    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Add browser sessions for ${c.name}`}
-      description="One session per proxy, each with its own identity. Nothing is created until every line checks out.">
+    <Modal open={open} onOpenChange={(o) => !o && onClose()} title={`Add browsers for ${c.name}`} description="Paste proxies, one per line. Each proxy gets its own browser.">
       <form noValidate onSubmit={(e) => { e.preventDefault(); if (n) go(); }} className="space-y-4">
-        <Field label="Proxies, one per line" hint={<>Any of: <code>host:port:user:pass</code>, <code>user:pass@host:port</code>, <code>socks5://user:pass@host:port</code>. A proxy can&apos;t be used twice, or by a session you already have.</>}>
-          <Textarea id="bulk_proxies" mono rows={8} value={list} onChange={(e) => setList(e.target.value)} placeholder={"1.2.3.4:8080:user:pass\n5.6.7.8:8080:user:pass"} autoFocus spellCheck={false} />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Session names" hint="{n} is the number."><Input id="bulk_name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Proxy label" hint="Optional, e.g. the provider."><Input id="bulk_label" value={label} maxLength={50} onChange={(e) => setLabel(e.target.value)} placeholder="US residential" /></Field>
-        </div>
+        <Textarea id="bulk_proxies" aria-label="Proxies, one per line" mono rows={8} value={list} onChange={(e) => setList(e.target.value)} placeholder="Paste your proxies here, one per line" autoFocus spellCheck={false} />
+        <Field label="Name" hint={`Named ${base} 1${n > 1 ? `, ${base} 2` : ""}${n > 2 ? ", …" : ""}`}><Input id="bulk_name" value={name} maxLength={70} onChange={(e) => setName(e.target.value)} /></Field>
         <div className="flex items-center gap-2 pt-1">
-          <span id="bulk_count" className="text-sm text-mute">{n ? `${count(n, "proxy", "proxies")} → ${count(n, "browser session")}` : "No proxies yet"}</span>
+          <span id="bulk_count" className="text-sm text-mute">{n ? `${n} ${n === 1 ? "proxy" : "proxies"} = ${count(n, "browser")}` : ""}</span>
           <span className="flex-1" />
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button id="bulk_go" type="submit" variant="primary" loading={busy} disabled={!n || n > 100}>{busy ? "Creating…" : n > 100 ? "At most 100" : `Create ${n || ""}`.trim()}</Button>
+          <Button id="bulk_go" type="submit" variant="primary" loading={busy} disabled={!n || n > 100}>{busy ? "Adding…" : n > 100 ? "Max 100" : n ? `Add ${count(n, "browser")}` : "Add"}</Button>
         </div>
       </form>
     </Modal>
@@ -100,7 +94,7 @@ function ClientCard({ c, sessions, onOpen }: { c: Client; sessions: Profile[]; o
       </div>
       {c.notes && <p className="line-clamp-2 text-sm text-mute">{c.notes}</p>}
       <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
-        <Pill>{count(sessions.length, "browser session")}</Pill>
+        <Pill>{count(sessions.length, "browser")}</Pill>
         {open > 0 && <Pill tone="ok">{open} open</Pill>}
       </div>
     </button>
@@ -116,19 +110,19 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
   return (
     <>
       <Button size="sm" variant="ghost" className="-ml-2 mb-2" onClick={onBack}><ArrowLeft aria-hidden /> All clients</Button>
-      <PageHead title={c.name} sub={c.notes || "Each browser session has its own identity, its own cookies and its own proxy."}
+      <PageHead title={c.name} sub={c.notes || "Each browser has its own proxy."}
         actions={<>
           {canAdmin && <Button onClick={() => setEditC(true)}><Pencil aria-hidden /> Edit client</Button>}
-          <Button onClick={() => setMany(true)}><ListPlus aria-hidden /> From proxy list</Button>
-          <Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add browser session</Button>
+          <Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add browsers</Button>
+          <Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add one browser</Button>
         </>} />
-      <p className="mb-3 text-sm text-mute">{count(sessions.length, "browser session")} · {sessions.filter((p) => p.running_here).length} open on this computer</p>
-      <Card role="table" aria-label={`${c.name} browser sessions`}>
+      <p className="mb-3 text-sm text-mute">{count(sessions.length, "browser")} · {sessions.filter((p) => p.running_here).length} open</p>
+      <Card role="table" aria-label={`${c.name} browsers`}>
         {sessions.length > 0 ? (
           <>
             <div role="row" data-head className={cn("rounded-t-lg border-b border-line bg-card px-4 py-2 text-xs font-medium text-mute", COLS)}>
               <span role="columnheader" />
-              {["Session", "Reddit", "Proxy"].map((h) => <span key={h} role="columnheader" className="hidden md:block">{h}</span>)}
+              {["Browser", "Reddit", "Proxy"].map((h) => <span key={h} role="columnheader" className="hidden md:block">{h}</span>)}
               <span role="columnheader" className="hidden md:block"><span className="sr-only">Actions</span></span>
             </div>
             <AnimatePresence initial={false}>
@@ -139,8 +133,8 @@ function ClientDetail({ c, onBack }: { c: Client; onBack: () => void }) {
             </AnimatePresence>
           </>
         ) : (
-          <EmptyState title="No browser sessions yet" body={`Add ${c.name}'s browser sessions: one at a time, or one per proxy from your provider's list.`}
-            action={<div className="flex flex-wrap justify-center gap-2"><Button onClick={() => setMany(true)}><ListPlus aria-hidden /> From proxy list</Button><Button variant="primary" onClick={() => setAdd(true)}><Plus aria-hidden /> Add browser session</Button></div>} />
+          <EmptyState title="No browsers yet" body="Paste your proxies to add them."
+            action={<div className="flex flex-wrap justify-center gap-2"><Button onClick={() => setMany(true)}><ListPlus aria-hidden /> Add browsers</Button><Button onClick={() => setAdd(true)}><Plus aria-hidden /> Add one browser</Button></div>} />
         )}
       </Card>
       <AddAccount open={add} onClose={() => setAdd(false)} client={c} />
@@ -163,11 +157,11 @@ export function ClientsPage() {
   const loose = ps.filter((p) => !p.client_id).length;
   return (
     <>
-      <PageHead title="Clients" sub="Each client has its own browser sessions, and every session runs on its own proxy."
+      <PageHead title="Clients" sub="Each client gets its own browsers."
         actions={canAdmin && <Button variant="primary" onClick={() => setAdding(true)}><Plus aria-hidden /> New client</Button>} />
       {clients.length === 0 ? (
         <Card>
-          <EmptyState title="No clients yet" body={canAdmin ? "Add a client, then give it browser sessions: one per account you run for them, each on its own proxy." : "An owner or admin adds clients. Once they have, they show up here."}
+          <EmptyState title="No clients yet" body={canAdmin ? "Add a client to get started." : "An owner or admin adds clients. Once they have, they show up here."}
             action={canAdmin && <Button variant="primary" onClick={() => setAdding(true)}><Plus aria-hidden /> Add your first client</Button>} />
         </Card>
       ) : (
@@ -176,7 +170,7 @@ export function ClientsPage() {
         </div>
       )}
       {loose > 0 && clients.length > 0 && (
-        <p className="mt-5 text-sm text-mute">{count(loose, "browser session")} {loose === 1 ? "isn't" : "aren't"} filed under a client.{" "}
+        <p className="mt-5 text-sm text-mute">{count(loose, "browser")} {loose === 1 ? "has" : "have"} no client.{" "}
           <button type="button" className="font-medium text-ink underline underline-offset-4" onClick={() => nav("accounts")}>See them in Accounts</button> and pick a client in Edit.</p>
       )}
       <ClientDialog open={adding} onClose={() => setAdding(false)} />

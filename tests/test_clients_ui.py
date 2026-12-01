@@ -28,8 +28,8 @@ def test_an_agency_lands_on_its_clients(browser):
     cards = page.locator("[data-client]")
     assert cards.evaluate_all("els => els.map(e => e.dataset.client)") == ["Acme", "Beta Co"]
     acme = page.inner_text("[data-client='Acme']")
-    assert "2 browser sessions" in acme and "1 open" in acme and "Monthly retainer" in acme
-    assert "1 browser session isn't filed under a client" in page.inner_text("main")
+    assert "2 browsers" in acme and "1 open" in acme and "Monthly retainer" in acme
+    assert "1 browser has no client" in page.inner_text("main")
     shot(page, "list")
     assert not page.errors, page.errors
 
@@ -73,9 +73,9 @@ def test_adding_a_clients_session_needs_a_proxy_and_files_it_under_the_client(br
     api = FakeApi(agency())
     page = open_ui(browser, api)
     page.click("[data-client='Beta Co']")
-    page.click("main button:has-text('Add browser session') >> nth=0")
-    page.wait_for_selector("[role=dialog] >> text=Add a browser session for Beta Co")
-    assert "required, one per session" in page.inner_text("[role=dialog]")
+    page.click("main button:has-text('Add one browser') >> nth=0")
+    page.wait_for_selector("[role=dialog] >> text=Add a browser for Beta Co")
+    assert "required" in page.inner_text("[role=dialog]")
     page.fill("#n_name", "beta-2")
     assert page.is_disabled("#n_go"), "no proxy yet"
     page.fill("#px_host", "http://u:p@9.9.9.9:8080")  # a whole proxy URL fills every field
@@ -127,14 +127,14 @@ def test_a_proxy_list_adds_one_session_per_proxy(browser):
     api.routes[r"POST /clients/1/sessions"] = {"created": 2, "sessions": []}
     page = open_ui(browser, api)
     page.click("[data-client='Acme']")
-    page.click("main button:has-text('From proxy list')")
-    page.wait_for_selector("[role=dialog] >> text=Add browser sessions for Acme")
-    assert page.input_value("#bulk_name") == "Acme {n}"
-    assert page.is_disabled("#bulk_go") and page.inner_text("#bulk_count") == "No proxies yet"
+    page.click("main button:has-text('Add browsers')")
+    page.wait_for_selector("[role=dialog] >> text=Add browsers for Acme")
+    assert page.input_value("#bulk_name") == "Acme" and page.locator("#bulk_label").count() == 0
+    assert page.is_disabled("#bulk_go") and "{n}" not in page.inner_text("[role=dialog]")
     page.fill("#bulk_proxies", "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n")
-    assert page.inner_text("#bulk_count") == "2 proxies → 2 browser sessions"
-    page.fill("#bulk_label", "US resi")
+    assert page.inner_text("#bulk_count") == "2 proxies = 2 browsers" and page.inner_text("#bulk_go") == "Add 2 browsers"
+    assert "Named Acme 1, Acme 2" in page.inner_text("[role=dialog]")
     shot(page, "bulk")
     page.click("#bulk_go")
     page.wait_for_selector("[role=dialog]", state="detached")
-    assert api.called("POST", "/clients/1/sessions") == [{"proxies": "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n", "name": "Acme {n}", "proxy_name": "US resi"}]
+    assert api.called("POST", "/clients/1/sessions") == [{"proxies": "1.2.3.4:8080:u:p\n\n# provider list\n5.6.7.8:8080:u:p\n", "name": "Acme {n}", "proxy_name": ""}]
