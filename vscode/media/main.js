@@ -5,7 +5,7 @@
 
 
   const BASE = document.currentScript.src;
-  const MASCOT = { idle: 'standing.png', working: 'scooter.png', reading: 'emote-1.png', happy: 'emote-2.png', delivering: 'emote-3.png', tired: 'emote-4.png', done: 'emote-5.png', alarmed: 'emote-6.png' };
+  const MASCOT = Object.fromEntries(['idle', 'working', 'reading', 'happy', 'delivering', 'tired', 'done', 'alarmed'].map(k => [k, `mascot-${k}.svg`])); // the pixel K, one per state
   const mascotUrl = k => new URL(MASCOT[k] || MASCOT.idle, BASE).href;
   const kestrelImg = (h, id) => `<img ${id ? `id="${id}" ` : ''}src="${mascotUrl('idle')}" height="${h}" alt="Kestrel" style="height:${h}px;width:auto">`;
   let mascotTimer = null, mascotState = 'idle';
@@ -198,7 +198,7 @@
   function clearEmpty() { log.querySelector('.empty')?.remove(); }
   function showEmpty() {
     const sug = ['What\'s hot in r/webdev right now?', 'Check the status of my browser profile', 'Read this thread and draft a reply: <url>'];
-    const e = add($(`<div class="empty"><div class="big"><span class="pg bob">${kestrelImg(150)}</span></div><h1 class="hero">Kestrel</h1><div class="sug">${sug.map(s => `<button>${esc(s)}</button>`).join('')}</div></div>`));
+    const e = add($(`<div class="empty"><div class="big"><span class="pg bob">${kestrelImg(88)}</span></div><h1 class="hero">Kestrel</h1><div class="sug">${sug.map(s => `<button>${esc(s)}</button>`).join('')}</div></div>`));
     e.querySelectorAll('button').forEach((b, i) => b.onclick = () => { input.value = sug[i]; input.focus(); });
   }
   // Claude Code-style spinner: cycling glyph, rotating verb, elapsed time for the whole turn.
@@ -466,7 +466,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.2';
+  const UI_VERSION = '0.6.3';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
