@@ -1,4 +1,4 @@
-"""Every Loft profile loads the Kestrel extension, and the agent drives pages through the Bridge's own injected copy of the same script.
+"""Every Kestrel profile loads the Kestrel extension, and the agent drives pages through the Bridge's own injected copy of the same script.
 Both in one page used to put TWO cursors on it. The Bridge now marks the page and the extension's copy stands down: one cursor, the Bridge's.
 
 Real Camoufox with the real Firefox build of the extension installed, against the mock Reddit."""

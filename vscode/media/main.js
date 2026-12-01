@@ -270,7 +270,7 @@
       liveModel = m.model || liveModel; renderMode();
       const c = document.getElementById('conn'); // only shown when something is wrong
       c.hidden = m.kestrel === 'connected';
-      if (!c.hidden) { c.textContent = 'kestrel: ' + m.kestrel; c.title = 'The Kestrel MCP server did not start. Is the Loft app running (`kestrel app --no-window`) and the kestrel.command setting right?'; }
+      if (!c.hidden) { c.textContent = 'kestrel: ' + m.kestrel; c.title = 'The Kestrel MCP server did not start. Is the Kestrel app running (`kestrel app --no-window`) and the kestrel.command setting right?'; }
     },
     fleet(m) { // the Kestrel app, seen from the extension host: up/down, signed in, browsers running, any running profile with no proxy
       const c = document.getElementById('fleet');
@@ -466,7 +466,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.3';
+  const UI_VERSION = '0.6.4';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 

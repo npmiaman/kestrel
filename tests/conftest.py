@@ -21,7 +21,7 @@ _n = itertools.count()
 
 @pytest.fixture
 def any_site(monkeypatch):
-    """Loft's browser opens Reddit only. A few suites need it to browse a local fixture server or a fake host, so they opt out of the guard here
+    """Kestrel's browser opens Reddit only. A few suites need it to browse a local fixture server or a fake host, so they opt out of the guard here
     (in the test, never in production code: there is no setting that turns the guard off). tests/test_reddit_only_launch.py proves a real launch enforces it."""
     monkeypatch.setattr("kestrel.reddit_only.install_guard", lambda context, log=print: None)
 

@@ -1,4 +1,4 @@
-"""Kestrel as an MCP server: Claude opens and closes Loft's Camoufox profiles and drives the Kestrel agent inside them.
+"""Kestrel as an MCP server: Claude opens and closes Kestrel's Camoufox profiles and drives the Kestrel agent inside them.
 
 Claude is the supervisor. It reads the agent's drafts, edits or rejects them, approves the good ones, then tells the agent
 to send. The agent itself (cursor, typing, pacing, the daily cap and active hours in `governor.py`) still runs inside
@@ -12,7 +12,7 @@ Two channels, both local, both already there:
 
 Claude can also run a whole campaign: `fleet`, `review_queue` and `fleet_run` work across every live profile at once, `profile_create`
 adds accounts (refused until the Kestrel extension is installed), and `agent_op` / `agent_job` reach every operation the agent has.
-Everything stays on Reddit: Loft's browser refuses other sites (reddit_only.py), and URLs given to scans are checked here too.
+Everything stays on Reddit: Kestrel's browser refuses other sites (reddit_only.py), and URLs given to scans are checked here too.
 
 `kestrel mcp --no-send` leaves out the tools that contact people (send_lead, post_comment, submit, and agent_run in dm/full mode).
 The daily cap, active hours and pacing can't be changed from here unless the server was started with `--allow-governor`."""
@@ -57,7 +57,7 @@ def _local_key() -> str:
 def _need_reddit(url: str) -> None:
     from .reddit_only import is_reddit_url
     if not is_reddit_url(url):
-        raise RuntimeError(f"Loft only opens Reddit; {url[:80]!r} isn't a reddit.com URL.")
+        raise RuntimeError(f"Kestrel only opens Reddit; {url[:80]!r} isn't a reddit.com URL.")
 
 
 class Backend:
@@ -142,17 +142,17 @@ class Backend:
         if configured and live_on is not False:
             out["verdict"] = "connected"
             out["ask_person"] = (f"Profile {pid} ({prof.get('name')}) is on a proxy ({prof.get('proxy_host')}). Keep it, or change it? "
-                                 "If they want to change it, call proxy_open_loft.")
+                                 "If they want to change it, call proxy_open_app.")
         else:
             out["verdict"] = "not connected"
             out["ask_person"] = (f"Profile {pid} ({prof.get('name')}) is NOT on a proxy: Reddit sees the person's own IP. "
-                                 "Ask: continue without one, or add a proxy now? If they want one, call proxy_open_loft and wait for them to say it's saved, then call proxy_check again. "
+                                 "Ask: continue without one, or add a proxy now? If they want one, call proxy_open_app and wait for them to say it's saved, then call proxy_check again. "
                                  "A running profile needs a restart (profile_stop, profile_start) to pick up a new proxy.")
         out["note"] = "Ask the person and wait for their answer. Don't start campaign work on an unproxied account until they've chosen."
         return out
 
-    def proxy_open_loft(self, pid: int | None = None) -> dict:
-        """Open the Loft app (Accounts page) in the person's browser so they can add or change a proxy themselves. Claude never handles the proxy's credentials."""
+    def proxy_open_app(self, pid: int | None = None) -> dict:
+        """Open the Kestrel app (Accounts page) in the person's browser so they can add or change a proxy themselves. Claude never handles the proxy's credentials."""
         import webbrowser
         url = self.base.rsplit("/v1", 1)[0] + "/#accounts"
         try:
@@ -161,7 +161,7 @@ class Backend:
             opened = False
         who = f" Profile {pid}: open its menu, choose Edit, and fill in Proxy (use Test to check it)." if pid is not None else ""
         return {"opened": bool(opened), "url": url,
-                "note": f"Loft is at {url}.{who} Ask the person to tell you when it's saved, then call proxy_check again."
+                "note": f"Kestrel is at {url}.{who} Ask the person to tell you when it's saved, then call proxy_check again."
                         + ("" if opened else " Couldn't open a browser from here: give the person the URL.")}
 
     def profile_stop(self, pid: int) -> dict:
@@ -496,7 +496,7 @@ class Backend:
 
 
 INSTRUCTIONS = (
-    "Kestrel runs Reddit outreach inside Loft's Camoufox browser profiles, and only on Reddit. WHO DOES WHAT: YOU do the thinking, all of it. "
+    "Kestrel runs Reddit outreach inside its own Camoufox browser profiles, and only on Reddit. WHO DOES WHAT: YOU do the thinking, all of it. "
     "You find the people (research communities, read threads, grade fit), you write every DM, comment, post and reply, and you read what "
     "people write back. Kestrel is your hands: it holds the accounts, sends within each account's limits and the team's shared limits, "
     "reads the inbox, and remembers who was already contacted so nobody is messaged twice. Call playbooks() first and follow the one "
@@ -554,7 +554,7 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def playbooks() -> list[dict]:
-        """START HERE. Every kind of job you can be asked to do with Loft and Kestrel (onboard an account, set up the product, find leads, write DMs, comment, handle replies, publish a post, run a multi-account campaign, report, handle incidents...), each with a one-line 'when'. Then call playbook(name)."""
+        """START HERE. Every kind of job you can be asked to do with Kestrel (onboard an account, set up the product, find leads, write DMs, comment, handle replies, publish a post, run a multi-account campaign, report, handle incidents...), each with a one-line 'when'. Then call playbook(name)."""
         from .playbooks import catalog
         return catalog()
 
@@ -569,7 +569,7 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def profiles() -> list[dict]:
-        """List Loft browser profiles (id, name, os, running, live = a session is attached on this machine)."""
+        """List Kestrel browser profiles (id, name, os, running, live = a session is attached on this machine)."""
         return b.profiles()
 
     @tool
@@ -588,9 +588,9 @@ def register(srv, backend: Backend) -> None:
         return b.proxy_check(id)
 
     @tool
-    def proxy_open_loft(id: int | None = None) -> dict:
-        """Open the Loft app in the person's browser so they can add or change the profile's proxy themselves (credentials never pass through you). Call it only when they say they want to; then wait for them to confirm and call proxy_check again."""
-        return b.proxy_open_loft(id)
+    def proxy_open_app(id: int | None = None) -> dict:
+        """Open the Kestrel app in the person's browser so they can add or change the profile's proxy themselves (credentials never pass through you). Call it only when they say they want to; then wait for them to confirm and call proxy_check again."""
+        return b.proxy_open_app(id)
 
     @tool
     def profile_stop(id: int) -> dict:

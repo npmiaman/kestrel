@@ -1,4 +1,4 @@
-"""Loft is for Reddit and nothing else. Every page a profile opens is held to that here, inside the browser itself, so it holds
+"""Kestrel is for Reddit and nothing else. Every page a profile opens is held to that here, inside the browser itself, so it holds
 for the desktop app, the CLI, the Python SDK (`open_profile`), `kestrel exec` scripts, and Claude through the MCP server.
 
 What is blocked: any top-level navigation (typed URL, link, redirect, popup, script) to a site that isn't Reddit. What is allowed:
@@ -15,7 +15,7 @@ LOCAL_SCHEMES = ("about", "data", "blob", "moz-extension", "chrome-extension")
 
 
 class NotReddit(ValueError):
-    """Something asked Loft to open a site that isn't Reddit."""
+    """Something asked Kestrel to open a site that isn't Reddit."""
 
 
 def is_reddit_host(host: str) -> bool:
@@ -41,7 +41,7 @@ def check_start_url(url: str | None) -> str:
     """Validate a profile's start page: empty (Reddit's front page) or a Reddit URL. Raises ValueError otherwise."""
     url = (url or "").strip()
     if url and not is_reddit_url(url):
-        raise NotReddit(f"Loft only opens Reddit. The start page must be on reddit.com, not {url[:80]!r}.")
+        raise NotReddit(f"Kestrel only opens Reddit. The start page must be on reddit.com, not {url[:80]!r}.")
     return url
 
 
@@ -59,7 +59,7 @@ def install_guard(context, log: Callable[[str], None] = print) -> None:
             host = urlsplit(req.url).hostname or req.url[:60]
             if host not in blocked:  # once per site, not once per retry
                 blocked.add(host)
-                log(f"blocked: Loft only opens Reddit, so {host} was not loaded")
+                log(f"blocked: Kestrel only opens Reddit, so {host} was not loaded")
             return route.abort("blockedbyclient")
         return route.fallback()  # not ours: let any later-added route (or the network) answer
 

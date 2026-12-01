@@ -22,8 +22,8 @@ All commands are PowerShell. Use `uv run ...` so you never have to activate a vi
 ## 2. Install
 
 ```powershell
-git clone https://github.com/npmiaman/loft
-cd loft
+git clone https://github.com/npmiaman/kestrel
+cd kestrel
 # (the agent work is merged into main; use main)
 setx PYTHONUTF8 1                   # then open a NEW PowerShell, see "Make sure of" #1
 uv sync                             # everything, including the test tools

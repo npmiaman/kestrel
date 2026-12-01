@@ -1,4 +1,4 @@
-"""The Kestrel extension (Firefox build) as something Loft installs once and loads into every profile.
+"""The Kestrel extension (Firefox build) as something Kestrel installs once and loads into every profile.
 
 Creating a profile needs it installed first: the extension is what puts the Kestrel panel and agent in the browser, so a profile
 without it is a browser with nothing to do. `status()` says where things stand, `install()` puts it in place, `require()` is the gate."""
@@ -59,16 +59,16 @@ def install(build_if_missing: bool = True) -> dict:
             raise KestrelError(500, f"Building the Kestrel extension failed: {str(e)[:200]}")
         src = source()
     if not src:
-        raise KestrelError(500, "No Kestrel extension build found. Run `npm install && npm run build:firefox` in loft/extension, "
+        raise KestrelError(500, "No Kestrel extension build found. Run `npm install && npm run build:firefox` in extension/, "
                                "or set KESTREL_EXTENSION_SRC to a built firefox-mv3 folder.")
     dst = home()
     tmp = dst.with_name(dst.name + ".new")
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(src, tmp)
     (tmp / MARK).write_text(json.dumps({"at": time.time(), "from": str(src), "version": _manifest(tmp).get("version")}))
-    # Tells the extension it is running inside a Loft profile (its pages read it with fetch(getURL('loft.json'))): there, the browser's traffic
+    # Tells the extension it is running inside a Kestrel profile (its pages read it with fetch(getURL('kestrel.json'))): there, the browser's traffic
     # rides the account's proxy, so it won't fetch the product website itself (the agent does that, direct). A store install has no such file.
-    (tmp / "loft.json").write_text(json.dumps({"loft": True}))
+    (tmp / "kestrel.json").write_text(json.dumps({"kestrel": True}))
     shutil.rmtree(dst, ignore_errors=True)
     tmp.replace(dst)
     return status()

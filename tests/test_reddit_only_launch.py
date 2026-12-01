@@ -1,4 +1,4 @@
-"""A real Loft launch (open_profile) enforces Reddit-only: the guard is installed on every browser it opens, for every tab.
+"""A real Kestrel launch (open_profile) enforces Reddit-only: the guard is installed on every browser it opens, for every tab.
 The unit tests for the guard's rules are in test_reddit_extension.py; this is the whole thing in a real Camoufox."""
 import http.server
 import threading
@@ -50,4 +50,4 @@ def test_a_real_launch_opens_reddit_and_refuses_everything_else(mk, tmp_path):
     finally:
         srv.shutdown()
     assert hits == [], f"the non-Reddit server was reached: {hits}"
-    assert any("Loft only opens Reddit" in m for m in logs), logs
+    assert any("Kestrel only opens Reddit" in m for m in logs), logs

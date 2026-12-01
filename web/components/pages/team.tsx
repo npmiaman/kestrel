@@ -157,7 +157,7 @@ export function Security() {
       </Modal>
       <Modal open={dlg === "restore"} onOpenChange={(o) => !o && close()} title="Restore a team backup" description="Adds the backup's accounts and templates to this team. Existing accounts are never deleted.">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); restore(); }}>
-          <Field label="Backup file"><input id="rb_file" type="file" accept=".kestrelbackup,.loftbackup" onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          <Field label="Backup file"><input id="rb_file" type="file" accept=".kestrelbackup" onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="block w-full text-sm text-mute file:mr-3 file:rounded-md file:border file:border-line2 file:bg-card file:px-3 file:py-1.5 file:text-ink" /></Field>
           <Field label="Passphrase"><Input id="rb_pw" type="password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
           <div className="flex justify-end gap-2"><Button type="button" onClick={close}>Cancel</Button><Button type="submit" variant="primary" loading={busy} disabled={!file || !pw}>Restore</Button></div>

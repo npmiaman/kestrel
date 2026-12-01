@@ -512,7 +512,7 @@ def open_profile(client: Client, pid: int, *, headless: bool = False, home: Path
         log(f"launching '{info['name']}'" + (f" via {info['proxy']['server']}" if info.get("proxy") else ""))
         from .netguard import device_proxy_env
         if device_proxy_env():  # the browser is not affected: a profile's proxy is set on the profile, never taken from the machine
-            log(f"note: {', '.join(device_proxy_env()[:3])} is set on this machine; Loft ignores it for browsers (only the profile's proxy applies)")
+            log(f"note: {', '.join(device_proxy_env()[:3])} is set on this machine; Kestrel ignores it for browsers (only the profile's proxy applies)")
         err: Optional[BaseException] = None
         with Camoufox(**opts) as context:
             context.kestrel_info = info  # type: ignore[attr-defined]

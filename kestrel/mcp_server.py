@@ -43,9 +43,9 @@ IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 
 def _reddit_or_error(url: str) -> Optional[dict]:
-    """Loft only opens Reddit. Returns an error result for anything else, else None."""
+    """Kestrel only opens Reddit. Returns an error result for anything else, else None."""
     if not is_reddit_url(url):
-        return {"ok": False, "error": f"Loft only opens Reddit; {url[:80]!r} isn't a reddit.com URL."}
+        return {"ok": False, "error": f"Kestrel only opens Reddit; {url[:80]!r} isn't a reddit.com URL."}
     return None
 
 
@@ -161,7 +161,7 @@ def browse_reddit_feed(subreddit: str = "webdev", sort: str = "hot", max_posts: 
     target_url = f"https://www.reddit.com/r/{subreddit}/{sort}/"
 
     with Camoufox(**opts) as context:
-        install_guard(context, lambda m: None)  # Reddit only, like every Loft browser
+        install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
         page = context.pages[0] if context.pages else context.new_page()
         page.set_default_timeout(35000)
         page.goto(target_url, wait_until="domcontentloaded")
@@ -205,7 +205,7 @@ def read_reddit_thread(url: str, dwell_seconds: int = 12, profile_dir: Optional[
     opts = prepare_launch(info, user_data, headless=True)
 
     with Camoufox(**opts) as context:
-        install_guard(context, lambda m: None)  # Reddit only, like every Loft browser
+        install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
         page = context.pages[0] if context.pages else context.new_page()
         page.set_default_timeout(35000)
         page.goto(url, wait_until="domcontentloaded")
@@ -284,7 +284,7 @@ def _live_comment(thread_url: str, comment_text: str, profile_dir: Optional[str]
     opts = prepare_launch(info, user_data, headless=True)
 
     with Camoufox(**opts) as context:
-        install_guard(context, lambda m: None)  # Reddit only, like every Loft browser
+        install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
         page = context.pages[0] if context.pages else context.new_page()
         page.set_viewport_size({"width": 1400, "height": 950})
         page.set_default_timeout(35000)
@@ -424,7 +424,7 @@ def _live_dm(clean_user: str, message: str, profile_dir: Optional[str]) -> dict:
     opts = prepare_launch(info, user_data, headless=True)
 
     with Camoufox(**opts) as context:
-        install_guard(context, lambda m: None)  # Reddit only, like every Loft browser
+        install_guard(context, lambda m: None)  # Reddit only, like every Kestrel browser
         page = context.pages[0] if context.pages else context.new_page()
         page.set_viewport_size({"width": 1400, "height": 950})
         page.set_default_timeout(35000)

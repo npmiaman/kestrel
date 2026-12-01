@@ -1,4 +1,4 @@
-// The extension host's own view of the Loft app: runs extension.js against a stubbed `vscode` and a fake local Loft API.
+// The extension host's own view of the Kestrel app: runs extension.js against a stubbed `vscode` and a fake local Kestrel API.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -13,7 +13,7 @@ Module._load = function (req, ...a) { return req === 'vscode' ? vscodeStub : loa
 const { Fleet } = require('../extension.js');
 Module._load = load;
 
-function fakeLoft(profiles, status = 200) {
+function fakeApp(profiles, status = 200) {
   const seen = [];
   const srv = http.createServer((req, res) => {
     seen.push({ url: req.url, key: req.headers['x-api-key'] });
@@ -30,7 +30,7 @@ function fleetAgainst(port) {
 }
 
 test('reports the app up, how many browsers run, and which run without a proxy', async () => {
-  const { srv, seen, port } = await fakeLoft([
+  const { srv, seen, port } = await fakeApp([
     { id: 1, running: true, proxy_host: 'gw:80' }, { id: 2, running: true, proxy_host: '' }, { id: 3, running: false }]);
   try {
     const { f, sent } = fleetAgainst(port);
@@ -53,7 +53,7 @@ test('says the app is off when nothing answers, and recovers', async () => {
 });
 
 test('a rejected key is forgotten so the next poll fetches a fresh one', async () => {
-  const { srv, port } = await fakeLoft({ detail: 'bad key' }, 401);
+  const { srv, port } = await fakeApp({ detail: 'bad key' }, 401);
   try {
     const { f } = fleetAgainst(port);
     await f.poll();
@@ -68,7 +68,7 @@ test('Stop All Agents detaches the agent of every running profile, and only thos
   const log = path.join(dir, 'calls.log'), script = path.join(dir, 'kestrel');
   fs.writeFileSync(script, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
   global.__kestrelCmd = script;
-  const { srv, port } = await fakeLoft([{ id: 1, running: true, proxy_host: 'a:1' }, { id: 2, running: false }, { id: 3, running: true }]);
+  const { srv, port } = await fakeApp([{ id: 1, running: true, proxy_host: 'a:1' }, { id: 2, running: false }, { id: 3, running: true }]);
   try {
     const { f } = fleetAgainst(port);
     assert.equal(await f.stopAgents(), 2);
@@ -78,7 +78,7 @@ test('Stop All Agents detaches the agent of every running profile, and only thos
 });
 
 test('an app with nobody signed in is up and asks for sign-in, and keeps its key', async () => {
-  const { srv, port } = await fakeLoft({ detail: 'not signed in' }, 401);
+  const { srv, port } = await fakeApp({ detail: 'not signed in' }, 401);
   try {
     const { f } = fleetAgainst(port);
     await f.poll();

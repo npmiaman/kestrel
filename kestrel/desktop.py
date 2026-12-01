@@ -185,7 +185,7 @@ def make_app() -> FastAPI:
         if host not in ("127.0.0.1", "localhost"):
             return JSONResponse({"detail": "bad host"}, 403)
         path = request.url.path
-        if path.startswith("/api/") and request.headers.get("x-kestrel") != "1" and request.headers.get("x-loft") != "1":  # x-loft: the old name
+        if path.startswith("/api/") and request.headers.get("x-kestrel") != "1":
             return JSONResponse({"detail": "missing X-Kestrel header"}, 403)
         if path.startswith("/v1/"):
             k = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")

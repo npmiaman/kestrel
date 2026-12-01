@@ -8,21 +8,19 @@
 # Caddy gets a real cert for ${KESTREL_DOMAIN} automatically (ports 80/443 must be
 # reachable from the internet and DNS must point at this host).
 #
-# Renamed from Loft: an existing .env that still says LOFT_DOMAIN / LOFT_BLOBS / LOFT_S3_ENDPOINT keeps working. The Postgres user and
-# database are still called `loft` on purpose: an existing database volume was created with that name and cannot be renamed by an env change.
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: loft
+      POSTGRES_USER: kestrel
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: loft
+      POSTGRES_DB: kestrel
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U loft"]
+      test: ["CMD-SHELL", "pg_isready -U kestrel"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -36,9 +34,9 @@ services:
       db:
         condition: service_healthy
     environment:
-      KESTREL_DB: postgresql://loft:${POSTGRES_PASSWORD}@db:5432/loft
-      KESTREL_BLOBS: ${KESTREL_BLOBS:-${LOFT_BLOBS:?set KESTREL_BLOBS in .env, e.g. s3://my-bucket/kestrel}}
-      KESTREL_S3_ENDPOINT: ${KESTREL_S3_ENDPOINT:-${LOFT_S3_ENDPOINT:-}}
+      KESTREL_DB: postgresql://kestrel:${POSTGRES_PASSWORD}@db:5432/kestrel
+      KESTREL_BLOBS: ${KESTREL_BLOBS:?set KESTREL_BLOBS in .env, e.g. s3://my-bucket/kestrel}
+      KESTREL_S3_ENDPOINT: ${KESTREL_S3_ENDPOINT:-}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
@@ -55,7 +53,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      KESTREL_DOMAIN: ${KESTREL_DOMAIN:-${LOFT_DOMAIN:?set KESTREL_DOMAIN in .env}}
+      KESTREL_DOMAIN: ${KESTREL_DOMAIN:?set KESTREL_DOMAIN in .env}
     volumes:
       - ./Caddyfile.compose:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

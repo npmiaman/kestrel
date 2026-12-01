@@ -380,11 +380,11 @@ def test_proxy_check_connected_asks_keep_or_change(session):
     assert "password" not in str(out).lower()
 
 
-def test_proxy_check_missing_proxy_asks_and_points_to_loft(session):
+def test_proxy_check_missing_proxy_asks_and_points_to_the_app(session):
     _, _, _, home = session
     out = backend(home, handler=_profiles_handler(None)).proxy_check(7)
     assert out["verdict"] == "not connected"
-    assert "NOT on a proxy" in out["ask_person"] and "proxy_open_loft" in out["ask_person"]
+    assert "NOT on a proxy" in out["ask_person"] and "proxy_open_app" in out["ask_person"]
 
 
 def test_proxy_check_unknown_profile(session):
@@ -393,12 +393,12 @@ def test_proxy_check_unknown_profile(session):
         backend(home, handler=_profiles_handler(None)).proxy_check(99)
 
 
-def test_proxy_open_loft_opens_the_local_app(session, monkeypatch):
+def test_proxy_open_app_opens_the_local_app(session, monkeypatch):
     import webbrowser
     _, _, _, home = session
     opened = []
     monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u) or True)
-    out = backend(home).proxy_open_loft(7)
+    out = backend(home).proxy_open_app(7)
     assert opened == ["http://app/#accounts"] and out["opened"] and "Profile 7" in out["note"]
 
 

@@ -1,13 +1,13 @@
 """Where the proxy applies, and where it must not.
 
-A Loft profile's proxy belongs to ONE thing: that profile's browser (and the extension inside it). It is a per-browser setting, never a
-process-wide one, so Loft never sets HTTP_PROXY/ALL_PROXY. Everything on Claude's side of the line talks directly:
+A Kestrel profile's proxy belongs to ONE thing: that profile's browser (and the extension inside it). It is a per-browser setting, never a
+process-wide one, so Kestrel never sets HTTP_PROXY/ALL_PROXY. Everything on Claude's side of the line talks directly:
 
-    Claude  --stdio-->  kestrel mcp  --127.0.0.1-->  Loft app and the session's control channel  ==proxy==>  browser + extension --> Reddit
+    Claude  --stdio-->  kestrel mcp  --127.0.0.1-->  Kestrel app and the session's control channel  ==proxy==>  browser + extension --> Reddit
     (never proxied)     (never proxied)             (never proxied)                                          (the profile's proxy only)
 
 `httpx` honours HTTP_PROXY/HTTPS_PROXY/ALL_PROXY from the environment by default, and it does so even for 127.0.0.1: a person who has
-routed their shell through a proxy would otherwise hand Loft's control token, and every command Claude sends a session, to the proxy
+routed their shell through a proxy would otherwise hand Kestrel's control token, and every command Claude sends a session, to the proxy
 operator. So every control-plane and Claude-side call is built with `trust_env=False`."""
 from __future__ import annotations
 
@@ -29,10 +29,10 @@ def is_loopback_host(host: str) -> bool:
 
 
 def require_loopback(url: str, what: str) -> str:
-    """The control plane (the Loft app's API) is local. Refuse anything else, so Claude's commands can't be pointed at another machine
+    """The control plane (the Kestrel app's API) is local. Refuse anything else, so Claude's commands can't be pointed at another machine
     by an environment variable, unless the person says so with KESTREL_ALLOW_REMOTE_API=1."""
     if not is_loopback_host(urlsplit(url).hostname or "") and os.environ.get("KESTREL_ALLOW_REMOTE_API") != "1":
-        raise RuntimeError(f"{what} must point at this machine (127.0.0.1), not {url!r}. Loft's control plane is local-only; "
+        raise RuntimeError(f"{what} must point at this machine (127.0.0.1), not {url!r}. Kestrel's control plane is local-only; "
                            "set KESTREL_ALLOW_REMOTE_API=1 only if you really mean to expose it.")
     return url
 

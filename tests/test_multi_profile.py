@@ -13,7 +13,7 @@ PROXY = {21: ("aaa11111", "resi-1"), 22: ("aaa11111", "resi-2"), 23: ("bbb22222"
 
 
 class Fleet:
-    """The Loft app's profile API plus a control channel per started profile."""
+    """The Kestrel app's profile API plus a control channel per started profile."""
     def __init__(self, home, slow=False):
         self.home, self.slow = home, slow
         self.channels: dict[int, control.SessionControl] = {}

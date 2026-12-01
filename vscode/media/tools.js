@@ -26,7 +26,7 @@
     extension_install: ['🧩', () => 'Installing the Kestrel extension', 'setup'],
     // ---- network
     proxy_check: ['🛡', i => `Checking proxy on ${prof(i)}`, 'proxy'],
-    proxy_open_loft: ['🌐', () => 'Opening Loft to add a proxy', 'proxy'],
+    proxy_open_app: ['🌐', () => 'Opening Kestrel to add a proxy', 'proxy'],
     // ---- limits
     shared_limits: ['📊', () => 'Checking the shared DM / comment / post pool', 'read'],
     // ---- the agent

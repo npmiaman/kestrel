@@ -40,7 +40,7 @@ function folderListing(dir, cap = 80) {
 function resolveKestrel(dir) {
   const set = cfg().get('command');
   if (set) return set;
-  for (const p of [path.join(dir, '.venv', 'bin', 'kestrel'), path.join(dir, 'kestrel', '.venv', 'bin', 'kestrel'), path.join(dir, 'loft', '.venv', 'bin', 'kestrel')]) if (fs.existsSync(p)) return p;
+  for (const p of [path.join(dir, '.venv', 'bin', 'kestrel'), path.join(dir, 'kestrel', '.venv', 'bin', 'kestrel')]) if (fs.existsSync(p)) return p;
   return 'kestrel';
 }
 const workspaceDir = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || os.homedir();

@@ -265,7 +265,7 @@ Still **not proven**: anything against **real Reddit** (the DM, comment, reply a
 
 ### Claude as the supervisor and campaign orchestrator (MCP)
 
-One MCP server, started with `kestrel mcp`. Claude can open Loft's Camoufox profiles, run the agent inside them, read and approve its drafts, and manage a whole campaign across accounts. Everything is Reddit-only: Loft's browser refuses every other site (`kestrel/reddit_only.py`).
+One MCP server, started with `kestrel mcp`. Claude can open Kestrel's Camoufox profiles, run the agent inside them, read and approve its drafts, and manage a whole campaign across accounts. Everything is Reddit-only: Kestrel's browser refuses every other site (`kestrel/reddit_only.py`).
 
 ```bash
 pip install 'kestrel[mcp]'                      # or: uv sync --extra mcp
@@ -296,7 +296,7 @@ Guards:
 - Profiles can't be created until the Kestrel extension is installed (`kestrel extension install`, or the Install button when adding an account). Every profile then loads it.
 - Start pages and scan URLs must be on reddit.com. Sub-resources (captcha, fonts) still load, but "Continue with Google/Apple" can't open: log in with a username and password.
 - `get_proof_screenshot` only reads images inside the profile folder or the working directory.
-- **The proxy stays on the browser.** Claude, the MCP server and the control channel talk directly (even if your shell has `HTTP_PROXY` set, which `httpx` would otherwise follow for loopback too); only the Loft browser and the extension in it use the profile's proxy, set per profile and never taken from the machine (a profile with no proxy has none). The extension's model calls go direct, and in a Loft profile it won't fetch your product website through the account's proxy. `fleet` reports `proxied` per account, and `--require-proxy` refuses jobs on a profile that isn't confirmed to be on one. See [docs/NETWORK.md](docs/NETWORK.md).
+- **The proxy stays on the browser.** Claude, the MCP server and the control channel talk directly (even if your shell has `HTTP_PROXY` set, which `httpx` would otherwise follow for loopback too); only the Kestrel browser and the extension in it use the profile's proxy, set per profile and never taken from the machine (a profile with no proxy has none). The extension's model calls go direct, and in a Kestrel profile it won't fetch your product website through the account's proxy. `fleet` reports `proxied` per account, and `--require-proxy` refuses jobs on a profile that isn't confirmed to be on one. See [docs/NETWORK.md](docs/NETWORK.md).
 - One job at a time per session: a second one gets "already running" back. `KESTREL_API_BASE` and `KESTREL_API_KEY` override where the app is and its key.
 
 Run `doctor` on a spare account before pointing Claude at real ones: the selectors have only been tested on the mock.

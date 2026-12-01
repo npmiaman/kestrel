@@ -77,7 +77,7 @@ test('mode setting: explicit wins, unset falls back to sends', () => {
 });
 
 test('the panel prompt carries the orchestrator habits', () => {
-  for (const w of ['playbooks', 'proxy_check', 'proxy_open_loft', 'shared_limits', 'read_conversation', 'leads_add', '<options'])
+  for (const w of ['playbooks', 'proxy_check', 'proxy_open_app', 'shared_limits', 'read_conversation', 'leads_add', '<options'])
     assert.ok(L.SCOPE_PROMPT.includes(w), w);
   assert.ok(!/scout/i.test(L.SCOPE_PROMPT));
 });

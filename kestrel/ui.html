@@ -419,7 +419,7 @@ async function exportGo(id) {
 }
 function importDlg() {
   dlg(`<h3>Import an account</h3>
-    <input type="file" id="i_file" accept=".kestrelprofile,.loftprofile">
+    <input type="file" id="i_file" accept=".kestrelprofile">
     <label>Passphrase (if it has one)</label><input id="i_pw" type="password">
     <label>Name (optional)</label><input id="i_name">
     <div class="row" style="margin-top:12px"><button class="b p" id="i_go" onclick="importGo()">Import</button><button class="b" onclick="close_()">Cancel</button></div>`);
@@ -505,7 +505,7 @@ async function backupTeam() {
 function restoreDlg() {
   dlg(`<h3>Restore team backup</h3>
     <p class="mute small">Adds the backup's accounts and templates to <b>this</b> team. It never deletes existing accounts.</p>
-    <input type="file" id="rb_file" accept=".kestrelbackup,.loftbackup">
+    <input type="file" id="rb_file" accept=".kestrelbackup">
     <label>Passphrase</label><input id="rb_pw" type="password">
     <div class="row" style="margin-top:12px"><button class="b p" id="rb_go" onclick="restoreGo()">Restore</button><button class="b" onclick="close_()">Cancel</button></div>`);
 }

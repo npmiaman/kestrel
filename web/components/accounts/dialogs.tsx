@@ -32,7 +32,7 @@ function InstallExtension({ x, onClose }: { x: ReturnType<typeof useExtension>; 
     <div className="space-y-4" id="ext_gate">
       <p className="text-sm">Every account runs the Kestrel extension, so install it before adding one. It's a one-time step.</p>
       {x.err && <p role="alert" className="rounded-md bg-bad-bg px-3 py-2 text-sm text-bad">{x.err}</p>}
-      {!x.ext?.can_install && x.ext && <p className="text-sm text-mute">No extension build was found. Run <code>kestrel extension install</code> after building it in <code>loft/extension</code>.</p>}
+      {!x.ext?.can_install && x.ext && <p className="text-sm text-mute">No extension build was found. Run <code>kestrel extension install</code> after building it in <code>extension/</code>.</p>}
       <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Cancel</Button><Button id="ext_install" type="button" variant="primary" loading={x.busy} onClick={x.install}>Install the Kestrel extension</Button></div>
     </div>
   );

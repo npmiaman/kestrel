@@ -2,7 +2,7 @@
   "name": "kestrel-vscode",
   "displayName": "Kestrel",
   "description": "Claude Code, wired to Kestrel: run Reddit browser profiles and whole outreach campaigns from a chat panel beside Claude Code. Claude finds the people, writes every message, and Kestrel sends within the account and team limits.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "kestrel",
   "license": "UNLICENSED",
   "engines": {
@@ -185,7 +185,7 @@
           "type": "number",
           "default": 0,
           "minimum": 0,
-          "description": "How many Loft browsers may run at once (your plan's allowance). 0 = use the app's value (default 2)."
+          "description": "How many Kestrel browsers may run at once (your plan's allowance). 0 = use the app's value (default 2)."
         },
         "kestrel.autoStartApp": {
           "type": "boolean",

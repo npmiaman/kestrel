@@ -1,4 +1,4 @@
-"""Loft is Reddit-only, and a profile can't be created before the Kestrel extension is installed.
+"""Kestrel is Reddit-only, and a profile can't be created before the Kestrel extension is installed.
 
 Run:  uv run pytest tests/test_reddit_extension.py
 """

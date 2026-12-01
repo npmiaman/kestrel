@@ -1,7 +1,7 @@
 # Where the proxy applies
 
-A Loft profile's proxy belongs to **one thing: that profile's browser, and the Kestrel extension inside it.** Claude, the MCP server and
-Loft's control channel never go through it.
+A Kestrel profile's proxy belongs to **one thing: that profile's browser, and the Kestrel extension inside it.** Claude, the MCP server and
+Kestrel's control channel never go through it.
 
 ```
  Claude (Claude Code / Desktop)
@@ -10,11 +10,11 @@ Loft's control channel never go through it.
  kestrel mcp  (the middle layer)
     │  127.0.0.1, no proxy                     never proxied: trust_env=False, local-only
     ▼
- Loft app (:4510)  ──►  the profile's session control channel (127.0.0.1, token)
+ Kestrel app (:4510)  ──►  the profile's session control channel (127.0.0.1, token)
                                 │
               ══════════════════╪════════  the proxy boundary  ════════
                                 ▼
-                   Loft's Camoufox browser  +  Kestrel extension
+                   Kestrel's Camoufox browser  +  Kestrel extension
                                 │  the profile's proxy, and only that one
                                 ▼
                              Reddit
@@ -23,16 +23,16 @@ Loft's control channel never go through it.
 | Traffic | Route | Why |
 |---|---|---|
 | Claude ↔ the MCP server | stdio | no network at all |
-| MCP → Loft app API, → session control channel | 127.0.0.1, direct | local control plane; never leaves the machine |
-| Loft's browser and the extension in it → Reddit | **the profile's proxy** | this is the account's identity |
-| Loft agent → the grading model (DeepSeek) | direct | model traffic is not tied to the Reddit identity |
+| MCP → Kestrel app API, → session control channel | 127.0.0.1, direct | local control plane; never leaves the machine |
+| Kestrel's browser and the extension in it → Reddit | **the profile's proxy** | this is the account's identity |
+| Kestrel agent → the grading model (DeepSeek) | direct | model traffic is not tied to the Reddit identity |
 
 ## What keeps it that way
 
-- **The proxy is per-browser, never process-wide.** Loft passes it to that profile's Camoufox only. It never sets `HTTP_PROXY`,
+- **The proxy is per-browser, never process-wide.** Kestrel passes it to that profile's Camoufox only. It never sets `HTTP_PROXY`,
   `HTTPS_PROXY` or `ALL_PROXY` for itself or anything it starts.
 - **Claude-side calls ignore proxy variables.** `httpx` honours `HTTP_PROXY`/`ALL_PROXY` from the environment by default, **even for
-  127.0.0.1**. Someone who routes their shell through a proxy would otherwise send Loft's control token, and every command Claude sends
+  127.0.0.1**. Someone who routes their shell through a proxy would otherwise send Kestrel's control token, and every command Claude sends
   a session, to the proxy operator. The MCP server and the control channel are built with `trust_env=False`
   (`kestrel/netguard.py`), and a test proves a recording proxy in the environment sees none of it.
 - **The control plane is local-only.** `KESTREL_API_BASE` must be a loopback address, so an environment variable can't point Claude's
@@ -47,7 +47,7 @@ Loft's control channel never go through it.
 
 - **Set per profile.** A profile's proxy is handed to that profile's browser only. A profile with no proxy gets *no* proxy
   (`network.proxy.type = 0`), so Firefox never quietly picks one up from the machine's network settings.
-- **The machine's proxy variables are ignored by browsers.** If `HTTP_PROXY` and friends are set where Loft runs, a note says so at
+- **The machine's proxy variables are ignored by browsers.** If `HTTP_PROXY` and friends are set where Kestrel runs, a note says so at
   launch; they don't reach any browser, and (see above) they don't reach Claude's side either.
 
 ## The extension's own calls
@@ -58,8 +58,8 @@ anything that isn't Reddit, so:
 - **Model calls go direct.** `api.deepseek.com` is on the browser's proxy bypass list (`DIRECT_HOSTS` in `kestrel/engine.py`), so a
   model call made from the extension never carries the account's IP. No Reddit page loads from that host, so nothing about the
   page changes. A test proves a bypassed host reaches its server directly while Reddit stays on the proxy.
-- **The product website isn't fetched by the browser.** In a Loft profile the extension knows it is inside Loft (Loft installs it
-  with a `loft.json` marker) and declines to read your site, because your site would see the account's proxy. The agent reads it
+- **The product website isn't fetched by the browser.** In a Kestrel profile the extension knows it is inside Kestrel (Kestrel installs it
+  with a `kestrel.json` marker) and declines to read your site, because your site would see the account's proxy. The agent reads it
   instead, direct (`agent_setup`, or `kestrel agent setup`). A store install of the extension is unchanged.
 
 ## Many profiles at once
@@ -76,5 +76,5 @@ reaches another. Because each account should look like its own person:
 ## What this does not cover
 
 - A proxy only hides the IP. Fingerprint, language and timezone consistency are handled separately (`kestrel/engine.py`).
-- Anything you configure outside Loft (a system-wide proxy or VPN on the machine) applies to everything on that machine, Claude
+- Anything you configure outside Kestrel (a system-wide proxy or VPN on the machine) applies to everything on that machine, Claude
   included. Per-profile proxies are the way to keep it to the browser.

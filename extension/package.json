@@ -13,14 +13,13 @@
     "build:firefox": "wxt build -b firefox --mv3",
     "build:firefox:testbridge": "wxt build -b firefox --mv3 -m testbridge",
     "sync:kestrel": "wxt build && cp .output/chrome-mv3/content-scripts/reddit.js ../kestrel/agent/assets/reddit.js",
-    "sync:loft": "npm run sync:kestrel",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox --mv3",
     "typecheck": "tsc --noEmit",
-    "test:loft": "tsx tests/loft-mode.test.ts",
+    "test:profile": "tsx tests/profile-mode.test.ts",
     "scout:backend": "tsx backend/server.ts",
     "postinstall": "node scripts/vendor-ocr.mjs && wxt prepare",
-    "test:logic": "tsx tests/logic.test.ts && tsx tests/loft-mode.test.ts && tsx tests/scout.test.ts && tsx tests/backend.test.ts",
+    "test:logic": "tsx tests/logic.test.ts && tsx tests/profile-mode.test.ts && tsx tests/scout.test.ts && tsx tests/backend.test.ts",
     "test:e2e": "node tests/e2e/run.mjs && node tests/e2e/human.mjs && node tests/e2e/ui.mjs && node tests/e2e/agent.mjs && node tests/e2e/warmup.mjs && node tests/e2e/phase0.mjs && node tests/e2e/phase3.mjs"
   },
   "dependencies": {

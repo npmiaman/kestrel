@@ -2,11 +2,11 @@
 
 A chat panel that is Claude Code wired to Kestrel, with its own UI. Open it beside Claude Code and use both.
 
-It runs your installed `claude` CLI (so it uses your existing Claude login) with the Kestrel MCP server attached (`kestrel mcp`, the one server for Loft's browsers, the agent and the campaign tools). Kestrel's tools render as cards instead of raw JSON.
+It runs your installed `claude` CLI (so it uses your existing Claude login) with the Kestrel MCP server attached (`kestrel mcp`, the one server for its browsers, the agent and the campaign tools). Kestrel's tools render as cards instead of raw JSON.
 
 ## Who does what
 - **Claude does the thinking**: it finds the people (reads communities and threads, judges fit), writes every DM, comment, post and reply, reads the replies and takes each conversation forward.
-- **Kestrel is the hands**: it holds the Reddit accounts in Loft's browser profiles, sends within each account's limits and the team's shared limits, reads the inbox, and remembers who was already contacted. It needs no model key of its own for finding.
+- **Kestrel is the hands**: it holds the Reddit accounts in its browser profiles, sends within each account's limits and the team's shared limits, reads the inbox, and remembers who was already contacted. It needs no model key of its own for finding.
 - Claude starts with `playbooks` for any multi-step job, checks the proxy (`proxy_check`) before working on a profile, and checks `shared_limits` before a batch.
 
 ## Install (dev)
@@ -38,7 +38,7 @@ Read from the Kestrel app by the extension itself (not through Claude): **N brow
 With `kestrel.autoStartApp` on (the default), the extension runs `kestrel app --no-window` whenever the app stops answering, so it's always up while Kestrel is open. It waits 12 s first, so a supervisor that restarts the app (launchd, systemd) gets there before it and two copies never fight over the port, and it tries at most once a minute.
 
 ## Proxy and limits
-- Proxy: if a profile isn't on one, Claude asks whether to continue without or add one; if you add one it opens Loft so you type the proxy in yourself (Claude never handles proxy credentials). Set `kestrel.requireProxy` to refuse unproxied profiles outright.
+- Proxy: if a profile isn't on one, Claude asks whether to continue without or add one; if you add one it opens Kestrel so you type the proxy in yourself (Claude never handles proxy credentials). Set `kestrel.requireProxy` to refuse unproxied profiles outright.
 - Browsers: your plan's allowance caps how many run at once and how many profiles exist (default 2). `kestrel.maxBrowsers` overrides it for the MCP server.
 - **Kestrel: Stop All Agents** asks every running profile to stop its agent (the browsers stay open). Stopping a chat only stops Claude; a running agent job carries on until it finishes.
 
@@ -46,4 +46,4 @@ With `kestrel.autoStartApp` on (the default), the extension runs `kestrel app --
 `kestrel.mode`, `kestrel.command`, `kestrel.claudePath`, `kestrel.model`, `kestrel.permissionMode`, `kestrel.requireProxy`, `kestrel.maxBrowsers`, `kestrel.autoStartApp`, `kestrel.showThinking`, `kestrel.extraArgs`. (`kestrel.allowSend` is deprecated: use `kestrel.mode`.) `--allow-governor` is deliberately not exposed.
 
 ## Tests
-`node --test test/tools.test.js test/fleet.test.js` (cards, LIVE rules, flags, prompt, the Loft watcher), and from the repo root `pytest tests/test_vscode_tools.py`.
+`node --test test/tools.test.js test/fleet.test.js` (cards, LIVE rules, flags, prompt, the Kestrel watcher), and from the repo root `pytest tests/test_vscode_tools.py`.

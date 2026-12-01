@@ -1,4 +1,4 @@
-"""The proxy belongs to the Loft browser (and the extension in it), and to nothing else. Claude, the MCP server and the control
+"""The proxy belongs to the Kestrel browser (and the extension in it), and to nothing else. Claude, the MCP server and the control
 channel talk directly, even if the person has routed their shell through a proxy. Everything here uses real local servers: a recording
 proxy stands in for the profile's proxy and for an HTTP_PROXY in the environment."""
 import http.server
@@ -98,7 +98,7 @@ def test_claudes_side_never_touches_a_proxy_in_the_environment(env_proxy, live_s
     monkeypatch.setenv("KESTREL_API_KEY", "k")
     b = Backend(home=live_session)
 
-    assert b.profiles()[0]["name"] == "acct"                      # the Loft app's API
+    assert b.profiles()[0]["name"] == "acct"                      # the Kestrel app's API
     assert b.status(7)["state"] == "idle"                          # the session's control channel
     assert b.fleet()[0]["proxied"] is True                         # ... through the real HTTP path, not a mock
     assert env_proxy.hits == [], f"Claude-side traffic reached the proxy: {env_proxy.hits}"
@@ -191,7 +191,7 @@ def test_the_session_marks_whether_the_profile_is_on_a_proxy(tmp_path):
 
 # ---- the other side of the line: the browser IS on the proxy ----
 @needs_browser
-def test_the_loft_browser_goes_through_its_profile_proxy_and_claude_does_not(env_proxy, live_session, tmp_path, monkeypatch):
+def test_the_kestrel_browser_goes_through_its_profile_proxy_and_claude_does_not(env_proxy, live_session, tmp_path, monkeypatch):
     """One proxy for the profile, a different one in the shell's environment. The browser's traffic reaches the profile's, and none of
     it, nor any of Claude's, reaches the environment's."""
     from camoufox.sync_api import Camoufox
@@ -230,7 +230,7 @@ def test_the_browser_gets_the_model_bypass_only_when_it_has_a_proxy_and_no_proxy
     assert without["firefox_user_prefs"]["network.proxy.type"] == 0  # direct: never a proxy picked up from the device's network settings
 
 
-def test_a_note_says_when_the_machine_has_a_proxy_that_loft_ignores(monkeypatch):
+def test_a_note_says_when_the_machine_has_a_proxy_that_kestrel_ignores(monkeypatch):
     from kestrel.netguard import device_proxy_env
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(k, raising=False)
@@ -239,7 +239,7 @@ def test_a_note_says_when_the_machine_has_a_proxy_that_loft_ignores(monkeypatch)
     assert device_proxy_env() == ["HTTPS_PROXY"]
 
 
-def test_the_installed_extension_knows_it_is_inside_loft(tmp_path, monkeypatch):
+def test_the_installed_extension_knows_it_is_inside_kestrel(tmp_path, monkeypatch):
     from kestrel import extension
     src = tmp_path / "built"
     src.mkdir()
@@ -247,8 +247,8 @@ def test_the_installed_extension_knows_it_is_inside_loft(tmp_path, monkeypatch):
     monkeypatch.setenv("KESTREL_EXTENSION_SRC", str(src))
     monkeypatch.setenv("KESTREL_EXTENSION_HOME", str(tmp_path / "installed"))
     extension.install()
-    assert json.loads((tmp_path / "installed" / "loft.json").read_text()) == {"loft": True}
-    assert not (src / "loft.json").exists()  # a store build never gets the marker
+    assert json.loads((tmp_path / "installed" / "kestrel.json").read_text()) == {"kestrel": True}
+    assert not (src / "kestrel.json").exists()  # a store build never gets the marker
 
 
 @needs_browser

@@ -125,7 +125,7 @@ class KestrelHost:
         if args.get("url") and kind == "scan":
             from ..reddit_only import is_reddit_url
             if not is_reddit_url(args["url"]):
-                return 400, {"detail": "Loft only opens Reddit: scan needs a reddit.com URL."}  # `setup` takes the product's site, which is read over HTTP, not browsed
+                return 400, {"detail": "Kestrel only opens Reddit: scan needs a reddit.com URL."}  # `setup` takes the product's site, which is read over HTTP, not browsed
         if kind == "run" and args.get("mode", "find") not in MODES:
             return 400, {"detail": f"mode must be one of {', '.join(MODES)}"}
         finder_is_claude = self.st.settings.get("writer") == "claude"  # Claude finds and grades: nothing here needs our model

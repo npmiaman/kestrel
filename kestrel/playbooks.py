@@ -1,4 +1,4 @@
-"""Playbooks: every kind of job Claude can be asked to do with Loft and Kestrel, written as the exact tool calls that do it.
+"""Playbooks: every kind of job Claude can be asked to do with Kestrel, written as the exact tool calls that do it.
 
 Claude reads them through two MCP tools (`playbooks()` lists them, `playbook(name)` returns one) and follows the one that matches
 the request. They are plain data so `tests/test_playbooks.py` can check every step against the live tool schemas, the agent's real
@@ -52,7 +52,7 @@ PLAYBOOKS: dict[str, dict] = {
             S("profile_start", "Opens it in Camoufox with the agent attached. Headed is safer on real Reddit.", id="<id>", headless=False),
             S("agent_status", "Poll until it answers (the browser takes a few seconds). A 'not running' error just means keep waiting.", id="<id>"),
             HUMAN("Sign in to Reddit in the browser window with the account's username and password. Never ask for or type the password yourself. "
-                  "Google/Apple sign-in is blocked, since Loft only opens Reddit."),
+                  "Google/Apple sign-in is blocked, since Kestrel only opens Reddit."),
             AJ("doctor", "Checks Reddit's page markup still matches the agent's selectors. Do this on every new account before sending anything."),
             WAIT,
             AO("status", "Confirms the account, the cap and the active hours."),
@@ -310,7 +310,7 @@ def get(name: str) -> dict:
 RULES = [
     "Our side only finds. YOU write every DM, comment, post and reply, and you read what people write back.",
     "Write like a person: refer to THEIR words, one clear thing, honest about who we are, short, no link in a first DM, no template feel.",
-    "Loft only opens Reddit. Never try to open anything else.",
+    "Kestrel only opens Reddit. Never try to open anything else.",
     "Only approve what you would sign. When unsure, skip.",
     "One job per session at a time: if it says 'already running', agent_wait, don't retry.",
     "The daily cap, active hours, pacing and warm-up are not yours to change. Report when they block you.",
@@ -323,7 +323,7 @@ RULES = [
 
 def render_markdown() -> str:
     out = ["# Kestrel playbooks", "",
-           "Every kind of job Claude can do with Loft and Kestrel, as the exact tool calls. Claude reads these with the `playbooks` and `playbook` tools; "
+           "Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude reads these with the `playbooks` and `playbook` tools; "
            "this file is generated from `kestrel/playbooks.py` (`python -m kestrel.playbooks > docs/PLAYBOOKS.md`).", "", "## Rules for every playbook", ""]
     out += [f"- {r}" for r in RULES] + [""]
     for k, v in PLAYBOOKS.items():

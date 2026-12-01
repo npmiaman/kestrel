@@ -550,7 +550,7 @@ async function handle(msg: any): Promise<unknown> {
 }
 
 // ------------------------------------------------------------------ wiring
-/** Loft's browser can run this script twice on one page: as the installed extension, and as the copy its Python bridge injects (which has
+/** Kestrel's browser can run this script twice on one page: as the installed extension, and as the copy its Python bridge injects (which has
  *  window.__kestrel, from the shim). Two copies would put two cursors on the page, so when the bridge takes a page it marks it, and the
  *  extension's own copy removes its cursor and stops answering. The bridge's copy is the one that drives. */
 const BRIDGE_MARK = 'data-kestrel-bridge';

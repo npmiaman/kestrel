@@ -5,7 +5,7 @@
   can be checked in a real browser without a server, a desktop app or a launched profile. Any request can be held and
   released later (to test "the user clicks before it loaded").
 * `Sandbox` starts a real `kestrel server` and a real `kestrel app --no-window` on ports 4600-4619 in a temp dir, for the
-  per-phase end-to-end tests. It never touches the live dev instance (4468/4472, ~/.kestrel-server-dev, ~/.loft).
+  per-phase end-to-end tests. It never touches a Pigeon dev instance on the same machine (4468/4472, ~/.pigeon-server-dev, ~/.loft).
 """
 from __future__ import annotations
 

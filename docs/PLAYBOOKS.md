@@ -1,12 +1,12 @@
 # Kestrel playbooks
 
-Every kind of job Claude can do with Loft and Kestrel, as the exact tool calls. Claude reads these with the `playbooks` and `playbook` tools; this file is generated from `kestrel/playbooks.py` (`python -m kestrel.playbooks > docs/PLAYBOOKS.md`).
+Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude reads these with the `playbooks` and `playbook` tools; this file is generated from `kestrel/playbooks.py` (`python -m kestrel.playbooks > docs/PLAYBOOKS.md`).
 
 ## Rules for every playbook
 
 - Our side only finds. YOU write every DM, comment, post and reply, and you read what people write back.
 - Write like a person: refer to THEIR words, one clear thing, honest about who we are, short, no link in a first DM, no template feel.
-- Loft only opens Reddit. Never try to open anything else.
+- Kestrel only opens Reddit. Never try to open anything else.
 - Only approve what you would sign. When unsure, skip.
 - One job per session at a time: if it says 'already running', agent_wait, don't retry.
 - The daily cap, active hours, pacing and warm-up are not yours to change. Report when they block you.
@@ -24,7 +24,7 @@ Every kind of job Claude can do with Loft and Kestrel, as the exact tool calls. 
 3. `profile_create(name='Reddit 3', proxy='http://user:pass@host:port', proxy_name='resi-3', tags=['reddit'])`: One profile per account, each with its OWN proxy (accounts sharing an IP get linked).
 4. `profile_start(id='<id>', headless=False)`: Opens it in Camoufox with the agent attached. Headed is safer on real Reddit.
 5. `agent_status(id='<id>')`: Poll until it answers (the browser takes a few seconds). A 'not running' error just means keep waiting.
-6. **You (the person):** Sign in to Reddit in the browser window with the account's username and password. Never ask for or type the password yourself. Google/Apple sign-in is blocked, since Loft only opens Reddit.
+6. **You (the person):** Sign in to Reddit in the browser window with the account's username and password. Never ask for or type the password yourself. Google/Apple sign-in is blocked, since Kestrel only opens Reddit.
 7. `agent_job(id='<id>', kind='doctor')`: Checks Reddit's page markup still matches the agent's selectors. Do this on every new account before sending anything.
 8. `agent_wait(id='<id>', seconds=60)`: Block until the job finishes (repeat while state is still 'running'). The result is in `last`; an error is in `error`.
 9. `agent_op(id='<id>', op='status')`: Confirms the account, the cap and the active hours.
