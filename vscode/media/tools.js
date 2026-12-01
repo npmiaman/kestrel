@@ -61,6 +61,8 @@
     playbook: ['book', i => `Playbook: ${n(i.name).replace(/_/g, ' ')}`, 'read'],
     // ---- profiles
     clients: ['briefcase', () => 'Listing clients', 'read'],
+    client_run: ['play', i => `Agent ${n(i.mode || 'find')} on all of ${i.client ? n(i.client) : "this client"}'s sessions`, 'fleet'],
+    client_stop: ['stop', i => `Stopping ${i.client ? n(i.client) : "this client"}'s agents${i.close_browsers ? ' and browsers' : ''}`, 'fleet'],
     profiles: ['card', () => 'Listing profiles', 'read'],
     profile_create: ['plus', i => `Creating profile ${n(i.name)}${i.client ? ` for ${n(i.client)}` : ''}`, 'setup'],
     profile_start: ['play', i => `Starting ${prof(i)}`, 'setup'],
@@ -139,7 +141,7 @@
     if (e[2] === 'live') return true;
     if (e[2] === 'direct') return i.dry_run === false;
     switch (s) {
-      case 'agent_run': case 'fleet_run': return SENDING_MODES.has(i.mode);
+      case 'agent_run': case 'fleet_run': case 'client_run': return SENDING_MODES.has(i.mode);
       case 'agent_job': return jobLive(i.kind, i.args);
       case 'agent_op': return SENDING_JOBS.has(i.op);
       case 'fleet_dispatch': return (i.tasks || []).some(t => t && jobLive(t.kind, t.args));

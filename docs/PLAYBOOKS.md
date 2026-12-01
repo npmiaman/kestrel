@@ -22,9 +22,10 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 
 1. `clients()`: Find the client (by name) and its sessions. Use ONLY those profile ids from here on.
 2. `agent_op(id='<id>', op='product_show')`: On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it.
-3. `fleet()`: Which of the client's sessions are running, and is each `proxied`?
-4. `profiles_start(ids=['<id>'])`: Start the client's sessions that the job needs (stays within the running-browser limit).
-5. `playbook(name='find_leads')`: Then follow the playbook for the job itself (find_leads, write_dms, handle_replies, comment_campaign, report...) on these ids only.
+3. `client_run(client='Acme', mode='find')`: To put the agent to work on ALL the client's sessions at once: opens them (within the running-browser limit) and runs the mode on each. Read the per-session result: some may wait for a free slot.
+4. `fleet()`: How the client's sessions are doing, and is each `proxied`?
+5. `playbook(name='find_leads')`: For a specific job instead (write_dms, handle_replies, comment_campaign, report...), follow its playbook on the client's session ids only.
+6. `client_stop(client='Acme', close_browsers=True)`: When the client's work is done, or to free browser slots for the next client.
 
 **Stop if:**
 - The client has no sessions yet: ask the person to add one (with its own proxy) in the app, or use profile_create with client=<name> and a proxy they give you.
@@ -39,6 +40,7 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 1. `clients()`: Every client and its sessions. Skip '(no client)'.
 2. `playbook(name='work_for_a_client')`: For each client in turn, follow work_for_a_client: its own sessions, its own product, never mixed with another's.
 3. `shared_limits()`: The team-wide DM/comment/post pool is shared by every client: check it between clients and stop early if it runs out.
+4. `client_stop(client='Acme', close_browsers=True)`: Close one client's browsers before starting the next, so each client gets the browser slots.
 
 **Stop if:**
 - The running-browser limit is reached: finish one client and stop its sessions (profiles_stop) before starting the next.

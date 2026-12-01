@@ -120,3 +120,104 @@ def test_claude_is_told_how_clients_work():
     assert "CLIENTS:" in INSTRUCTIONS and "never use one client's" in INSTRUCTIONS
     assert get("work_for_a_client")["steps"][0]["tool"] == "clients"
     assert get("work_across_all_clients")["steps"][0]["tool"] == "clients"
+
+
+# ---- client_run / client_stop: the agent on all of one client's sessions ----
+ACME4 = [
+    {"id": 10, "name": "acme-1", "client_id": 1, "proxy_host": "1.1.1.1:80", "running": None},
+    {"id": 11, "name": "acme-2", "client_id": 1, "proxy_host": "1.1.1.2:80", "running": None},
+    {"id": 12, "name": "acme-3", "client_id": 1, "proxy_host": "1.1.1.3:80", "running": None},
+    {"id": 13, "name": "acme-4", "client_id": 1, "proxy_host": "1.1.1.4:80", "running": {"by": "Priya", "device": "laptop"}},
+    {"id": 20, "name": "beta-1", "client_id": 2, "proxy_host": "5.5.5.5:80", "running": None},
+]
+
+
+@pytest.fixture
+def fleet(tmp_path, monkeypatch):
+    """A backend over ACME4 where `live` says which sessions are open here, and starting/running/stopping is recorded."""
+    from kestrel import control
+    live, calls = {10}, []
+    monkeypatch.setattr(control, "is_live", lambda pid, home=None: pid in live)
+
+    def h(r: httpx.Request):
+        if r.url.path == "/v1/clients":
+            return httpx.Response(200, json=CLIENTS)
+        return httpx.Response(200, json=ACME4)
+
+    def make(client=None, send=True, max_live=2):
+        b = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path, client=client, send=send)
+        b.max_live = max_live
+
+        def start(ids, headless=False, **kw):
+            calls.append(("start", list(ids)))
+            live.update(ids)
+            return {"profiles": [{"id": i, "started": True, "ready": True} for i in ids], "warnings": []}
+        b.profiles_start = start
+        b.job = lambda pid, kind, **a: (calls.append((kind, pid, a.get("mode"))), {"ok": True})[1]
+        b.stop = lambda pid: (calls.append(("agent_stop", pid)), {"ok": True})[1]
+        b.profile_stop = lambda pid: (calls.append(("close", pid)), {"ok": True})[1]
+        return b
+    return make, live, calls
+
+
+def test_client_run_opens_what_fits_and_runs_the_agent_on_every_open_session(fleet):
+    make, live, calls = fleet
+    out = make().client_run("Acme", "find")
+    # 10 was open; one free slot (limit 2) opens 11; 12 waits; 13 is open on Priya's laptop; Beta is never touched
+    assert calls == [("start", [11]), ("run", 10, "find"), ("run", 11, "find")]
+    assert [r["id"] for r in out["running"]] == [10, 11] and [r["id"] for r in out["started"]] == [11]
+    assert [(r["id"], "limit (2)" in r["why"]) for r in out["waiting"]] == [(12, True)]
+    assert [(r["id"], r["why"]) for r in out["skipped"]] == [(13, "open on another computer by Priya")]
+    assert "running 'find' on 2 of Acme's 4 sessions" in out["note"] and "client_run again" in out["note"]
+
+
+def test_client_run_with_room_opens_them_all(fleet):
+    make, live, calls = fleet
+    out = make(max_live=5).client_run("acme")
+    assert calls[0] == ("start", [11, 12]) and len(out["running"]) == 3 and not out["waiting"]
+
+
+def test_client_run_refuses_what_it_should(fleet):
+    make, *_ = fleet
+    with pytest.raises(RuntimeError, match="only mode 'find'"):
+        make(send=False).client_run("Acme", "dm")
+    with pytest.raises(RuntimeError, match="Say which client"):
+        make().client_run()
+    with pytest.raises(RuntimeError, match="works only for one client, not Acme"):
+        make(client=2).client_run("Acme")
+    with pytest.raises(RuntimeError, match="No client matches"):
+        make().client_run("Gamma")
+
+
+def test_a_locked_chat_runs_its_own_client_without_naming_it(fleet):
+    make, live, calls = fleet
+    live.clear()
+    out = make(client=2).client_run()
+    assert out["client"] == "Beta Co" and calls == [("start", [20]), ("run", 20, "find")]
+
+
+def test_a_client_with_no_sessions_says_so(fleet, tmp_path):
+    make, *_ = fleet
+    b = make()
+    b._api = lambda m, p, body=None: CLIENTS if p == "/clients" else []
+    with pytest.raises(RuntimeError, match="Beta Co has no browser sessions yet"):
+        b.client_run("Beta Co")
+
+
+def test_client_stop_stops_only_that_clients_open_sessions(fleet):
+    make, live, calls = fleet
+    live.update({11, 20})
+    out = make().client_stop("Acme")
+    assert calls == [("agent_stop", 10), ("agent_stop", 11)] and [s["agent"] for s in out["sessions"]] == ["stopped", "stopped"]
+    calls.clear()
+    make().client_stop("Acme", close_browsers=True)
+    assert calls == [("agent_stop", 10), ("close", 10), ("agent_stop", 11), ("close", 11)]
+
+
+def test_in_the_panel_client_run_is_live_only_when_it_sends():
+    import subprocess
+    js = ("const t=require('./vscode/media/tools.js');"
+          "console.log(JSON.stringify([t.isLive('mcp__kestrel__client_run',{mode:'find'}),t.isLive('mcp__kestrel__client_run',{mode:'dm'}),"
+          "t.present('mcp__kestrel__client_run',{client:'Acme',mode:'full'}).title]))")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=__file__.rsplit("/tests/", 1)[0]).stdout
+    assert json.loads(out) == [False, True, "Agent full on all of Acme's sessions"]

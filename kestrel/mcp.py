@@ -138,6 +138,89 @@ class Backend:
             raise RuntimeError(f"{'No' if not hit else 'More than one'} client matches {client!r}. Clients: {names}.")
         return hit[0]
 
+    def _the_client(self, client: int | str | None) -> dict:
+        """The client a call is about: the named one, or this server's own (`--client`). A scoped server refuses any other."""
+        if client in (None, ""):
+            if self.client is None:
+                raise RuntimeError("Say which client (name or id). clients() lists them.")
+            return self.resolve_client(self.client)
+        c = self.resolve_client(client)
+        if self.client is not None and c["id"] != self.client:
+            raise RuntimeError(f"This chat works only for one client, not {c['name']}.")
+        return c
+
+    def client_run(self, client: int | str | None = None, mode: str = "find", minutes: float | None = None, headless: bool = False) -> dict:
+        """Start the agent on every session of one client: open the browsers that aren't open (as many as the running-browser limit
+        allows), then run `mode` on each open one. Never touches another client's sessions. Returns what happened to each session."""
+        if mode not in RUN_MODES:
+            raise RuntimeError(f"mode must be one of {', '.join(RUN_MODES)}")
+        if mode in SENDING_MODES and not self.send:
+            raise RuntimeError("This server was started with --no-send, so only mode 'find' is allowed.")
+        c = self._the_client(client)
+        rows = [p for p in self._api("GET", "/profiles") if p.get("client_id") == c["id"]]
+        if not rows:
+            raise RuntimeError(f"{c['name']} has no browser sessions yet. Add them in the Kestrel app (one per proxy), then try again.")
+        out: dict[str, list] = {"running": [], "started": [], "waiting": [], "skipped": []}
+        live, closed = [], []
+        for p in rows:
+            who = {"id": p["id"], "name": p["name"]}
+            if not p.get("proxy_host"):
+                out["skipped"].append({**who, "why": "no proxy: a client's session never runs on this computer's own IP"})
+            elif control.is_live(p["id"], self.home):
+                live.append(p)
+            elif p.get("running_here"):
+                out["skipped"].append({**who, "why": "its browser is opening on this computer: call client_run again in a moment"})
+            elif p.get("running"):
+                by = (p["running"] or {}).get("by") if isinstance(p.get("running"), dict) else None
+                out["skipped"].append({**who, "why": f"open on another computer{f' by {by}' if by else ''}"})
+            else:
+                closed.append(p)
+        free = max(0, self.max_live - len(self._live()))
+        to_open, out["waiting"] = closed[:free], [{"id": p["id"], "name": p["name"], "why": f"the running-browser limit ({self.max_live}) is reached"}
+                                                   for p in closed[free:]]
+        if to_open:
+            started = self.profiles_start([p["id"] for p in to_open], headless=headless)
+            for r in started["profiles"]:
+                name = next(p["name"] for p in to_open if p["id"] == r["id"])
+                if r.get("ready"):
+                    live.append({"id": r["id"], "name": name})
+                    out["started"].append({"id": r["id"], "name": name})
+                else:
+                    out["skipped"].append({"id": r["id"], "name": name, "why": r.get("error") or "still starting: call client_run again in a minute"})
+        for p in live:
+            try:
+                r = self.run(p["id"], mode, minutes)
+                out["running"].append({"id": p["id"], "name": p["name"], **({"job": r.get("job")} if isinstance(r, dict) and r.get("job") else {})})
+            except RuntimeError as e:
+                out["skipped"].append({"id": p["id"], "name": p["name"], "why": str(e)})
+        n = len(out["running"])
+        note = f"The agent is running '{mode}' on {n} of {c['name']}'s {len(rows)} session{'s' if len(rows) != 1 else ''}."
+        if out["waiting"]:
+            note += (f" {len(out['waiting'])} wait for a free browser slot: when these finish (fleet_wait), close them with client_stop "
+                     f"(close_browsers=true) and call client_run again for the rest.")
+        return {"client": c["name"], "mode": mode, **out, "note": note}
+
+    def client_stop(self, client: int | str | None = None, close_browsers: bool = False) -> dict:
+        """Stop the agent on every open session of one client; with close_browsers, also close and save their browsers (frees slots)."""
+        c = self._the_client(client)
+        rows = [p for p in self._api("GET", "/profiles") if p.get("client_id") == c["id"] and control.is_live(p["id"], self.home)]
+        done = []
+        for p in rows:
+            r: dict = {"id": p["id"], "name": p["name"]}
+            try:
+                self.stop(p["id"])
+                r["agent"] = "stopped"
+            except RuntimeError as e:
+                r["agent"] = str(e)
+            if close_browsers:
+                try:
+                    self.profile_stop(p["id"])
+                    r["browser"] = "closing and saving"
+                except RuntimeError as e:
+                    r["browser"] = str(e)
+            done.append(r)
+        return {"client": c["name"], "sessions": done, "note": f"{len(done)} open session(s) of {c['name']}." if done else f"None of {c['name']}'s sessions is open here."}
+
     def check_scope(self, pids: list[int]) -> None:
         """A server started for one client never touches another client's sessions (nor ones outside any client)."""
         if self.client is None or not pids:
@@ -582,7 +665,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -648,6 +731,18 @@ def register(srv, backend: Backend) -> None:
             return get(name)
         except KeyError as e:
             raise RuntimeError(str(e.args[0]))
+
+    @tool
+    def client_run(client: str | None = None, mode: str = "find", minutes: float | None = None, headless: bool = False) -> dict:
+        """Start the agent on ALL of one client's browser sessions at once: opens the ones that aren't open (up to the running-browser
+        limit) and runs `mode` (find, dm, full...) on each. `client` is a name or id (omit it in a chat locked to one client). Returns,
+        per session, running / started / waiting for a slot / skipped and why. Check its product first (agent_op product_show)."""
+        return b.client_run(client, mode, minutes, headless)
+
+    @tool
+    def client_stop(client: str | None = None, close_browsers: bool = False) -> dict:
+        """Stop the agent on every open session of one client. close_browsers=true also closes and saves them, freeing browser slots."""
+        return b.client_stop(client, close_browsers)
 
     @tool
     def profiles() -> list[dict]:
