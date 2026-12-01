@@ -66,4 +66,29 @@ function modeOf(get) {
   return MODES.includes(m) ? m : (get('allowSend') ? 'sends' : 'sends');
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt };
+// The team's live activity in a few lines, for Claude's brief on every message: what is running right now and what just happened,
+// so it plans around it instead of finding out mid-way. `activity` is what the extension host polls ({working, events}).
+const PAST = { dm: 'DMed', lead: 'queued', reply: 'replied to', comment: 'commented on', upvote: 'upvoted', post: 'posted' };
+const NOW = { dm: 'DMing', lead: 'queuing', reply: 'replying to', comment: 'commenting on', upvote: 'upvoting', post: 'posting' };
+function eventLine(e, now) {
+  const who = e.profile || 'an account';
+  const what = ['dm', 'lead', 'reply'].includes(e.kind) ? `u/${e.target}` : (e.title ? `"${String(e.title).slice(0, 60)}"` : e.target);
+  const verb = e.status === 'claimed' ? `is ${NOW[e.kind] || e.kind}` : e.status === 'failed' ? `failed to ${e.kind}` : (PAST[e.kind] || e.kind);
+  const mins = Math.max(0, Math.round((now - (e.updated || e.at || now)) / 60));
+  return `${who}${e.client ? ` (${e.client})` : ''} ${verb} ${what}${e.subreddit ? ` in r/${e.subreddit}` : ''}, ${mins < 1 ? 'just now' : `${mins} min ago`}`;
+}
+function liveSnapshot(activity, client, now = Date.now() / 1000) {
+  if (!activity) return 'Live team activity: not available right now (the Kestrel app is not answering). Call activity() before starting work.';
+  const mine = x => !client || !client.id || x.client_id === client.id;
+  const working = (activity.working || []).filter(mine).slice(0, 8);
+  const events = (activity.events || []).filter(mine).filter(e => now - (e.updated || 0) < 7200).slice(0, 8);
+  const lines = [`Live team activity${client && client.id ? ` for ${client.name}` : ''} (as of this message; call activity() for the latest):`];
+  lines.push(working.length ? 'Working right now:' : 'Working right now: nobody.');
+  for (const w of working) lines.push(`- ${w.profile || 'an account'}${w.client ? ` (${w.client})` : ''}: ${w.doing}`);
+  lines.push(events.length ? 'In the last 2 hours:' : 'In the last 2 hours: nothing.');
+  for (const e of events) lines.push(`- ${eventLine(e, now)}`);
+  lines.push("Don't start anything a session is already doing. Before queueing, writing or commenting, call already_handled.");
+  return lines.join('\n');
+}
+
+module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine };

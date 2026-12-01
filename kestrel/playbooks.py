@@ -47,6 +47,7 @@ PLAYBOOKS: dict[str, dict] = {
         "when": "The person names a client: 'for Acme, find people...', 'how is Beta doing?', 'reply to Acme's DMs'.",
         "steps": [
             S("clients", "Find the client (by name) and its sessions. Use ONLY those profile ids from here on."),
+            S("activity", "What is already happening for this client right now (and what just happened): don't start anything a session is already doing.", client="Acme", minutes=120),
             AO("product_show", "On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it."),
             S("client_run", "To put the agent to work on ALL the client's sessions at once: opens them (within the running-browser limit) and runs the mode on each. Read the per-session result: some may wait for a free slot.", client="Acme", mode="find"),
             S("fleet", "How the client's sessions are doing, and is each `proxied`?"),
@@ -125,6 +126,7 @@ PLAYBOOKS: dict[str, dict] = {
             S("browse_reddit_feed", "Candidate posts in a subreddit where the problem shows up. Read-only.", subreddit="saas", sort="new", max_posts=10),
             S("read_reddit_thread", "READ the thread before anyone goes on the list: what they wrote, what was already answered, who is asking vs. who is selling.", url="https://www.reddit.com/r/saas/comments/abc123/", dwell_seconds=12),
             AJ("scan", "OR, for threads you already picked: queue the people on a Reddit page into the account without scoring (you grade them next).", url="https://www.reddit.com/r/saas/comments/abc123/", no_score=True),
+            S("already_handled", "Before queueing: drop anyone another account already DMed, or is DMing right now (any client). Queue only the 'free' ones.", kind="dm", targets=["someuser", "otheruser"]),
             S("leads_add", "Queue each person you judged a real fit, with the evidence: their own words (snippet), why they fit (reason), your grade (fit 0-100), and the concrete things they wrote (specifics). Skips anyone already known, contacted, on the team's list or one of our accounts.", id="<id>", leads=[{"username": "someuser", "post_url": "https://www.reddit.com/r/saas/comments/abc123/", "post_title": "...", "subreddit": "saas", "snippet": "what they actually wrote", "reason": "why they match", "fit": 80, "specifics": ["a concrete detail"]}]),
             S("leads", "Review the queue: for anything the scan queued, read snippet and reason yourself and lead_skip the ones that aren't real fits.", id="<id>", status="queued"),
             AO("leads_import", "OR: queue a plain list of usernames you already have, one per line.", text="someuser\notheruser"),
@@ -345,6 +347,7 @@ RULES = [
     "Never type or ask for a Reddit password. Sign-in is a human step.",
     "Stop on any suspension, captcha, shadow-limit or repeated failure. Report it, don't work around it.",
     "Report only what tools returned. If you didn't check something, say so.",
+    "Never duplicate work: call already_handled before queueing, writing or commenting, and activity before starting a job; skip anything 'claimed' (in progress) or 'done'.",
     "Client work happens only on that client's own sessions, with that client's product. Never use one client's account or wording for another.",
 ]
 

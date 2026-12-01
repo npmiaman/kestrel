@@ -16,6 +16,11 @@
     stop: '<rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor" stroke="none"/>',
     x: '<path d="M4 4l8 8M12 4l-8 8"/>',
     caret: '<path d="M4.5 6.5L8 10l3.5-3.5"/>',
+    mail: '<rect x="2" y="3.5" width="12" height="9" rx="1"/><path d="M2.5 4.5L8 9l5.5-4.5"/>',
+    reply: '<path d="M6.5 4L3 7.5 6.5 11"/><path d="M3 7.5h6.5A3.5 3.5 0 0 1 13 11v1.5"/>',
+    chat: '<path d="M2.5 3.5h11v7.5H7l-3 2.5v-2.5H2.5z"/>',
+    target: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5"/>',
+    pulse: '<path d="M1.5 8h3l1.5-4 3 8 1.5-4h4"/>',
   };
   const gl = (k, n = 13) => `<svg class="gl" viewBox="0 0 16 16" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[k]}</svg>`;
 
@@ -36,10 +41,12 @@
   const app = document.getElementById('app');
   app.innerHTML = `
     <header><span class="ctitle untitled" id="ctitle" title="Click to rename">Untitled</span><span class="sp"></span>
+      <button class="chip btn" id="live" hidden title="What every session is doing right now, and what the team just did"></button>
       <span class="chip" id="fleet" hidden></span>
       <span class="chip bad" id="conn" hidden></span>
       <button class="ib" id="hist" title="Chat history"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></button>
       <button class="ib" id="new" title="New chat (opens a new tab)"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 3v10M3 8h10"/></svg></button></header>
+    <div id="livePanel" hidden role="region" aria-label="Live team activity"></div>
     <div id="histPanel" hidden><input id="histQ" placeholder="Search chats…"><div id="histList"></div></div>
     <div id="stale" hidden>Kestrel was updated. Reload the window to finish. <button>Reload window</button></div>
     <div id="log"></div>
@@ -481,7 +488,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.6.9';
+  const UI_VERSION = '0.7.0';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -626,9 +633,44 @@
     return ('all clients'.startsWith(q) || q === 'all' ? [all] : []).concat(hits);
   }
   handlers.clients = m => { clientsList = m.clients || []; renderClient(); };
-  handlers.client = m => { chatClient = m.client || null; renderClient(); };
+  handlers.client = m => { chatClient = m.client || null; renderClient(); if (typeof renderLive === 'function') renderLive(); };
   handlers.clientError = m => add($(`<div class="msg err">${esc(m.text)}</div>`));
   handlers.clientNote = m => { closeGroup(); add($(`<div class="worked" data-client-note>${gl('briefcase', 12)} ${esc(m.text)}</div>`)); };
+
+  // live: what every session is doing right now and what the team just did (the extension host polls it every few seconds)
+  const KIND_ICON = { dm: 'mail', reply: 'reply', comment: 'chat', upvote: 'up', post: 'file', lead: 'target' };
+  const LV_PAST = { dm: 'DMed', lead: 'queued', reply: 'replied to', comment: 'commented on', upvote: 'upvoted', post: 'posted' };
+  const LV_NOW = { dm: 'DMing', lead: 'queuing', reply: 'replying to', comment: 'commenting on', upvote: 'upvoting', post: 'posting' };
+  const agoS = t => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
+  const evLine = e => {
+    const what = ['dm', 'lead', 'reply'].includes(e.kind) ? `u/${e.target}` : e.title ? `"${String(e.title).slice(0, 50)}"` : 'a thread';
+    const verb = e.status === 'claimed' ? `is ${LV_NOW[e.kind] || e.kind}` : e.status === 'failed' ? `couldn't ${e.kind === 'dm' ? 'DM' : e.kind}` : (LV_PAST[e.kind] || e.kind);
+    return `${e.profile || 'An account'} ${verb} ${what}`;
+  };
+  let live = null;
+  const liveChip = document.getElementById('live'), livePanel = document.getElementById('livePanel');
+  function renderLive() {
+    if (!live) { liveChip.hidden = true; return; }
+    const mine = x => !chatClient || x.client_id === chatClient.id; // a chat for one client shows that client's work
+    const working = (live.working || []).filter(mine), events = (live.events || []).filter(mine);
+    liveChip.hidden = false;
+    liveChip.className = 'chip btn' + (working.length ? ' ok' : '');
+    liveChip.innerHTML = `<span class="${working.length ? 'pulse' : ''}">${gl('dot', 8)}</span> ${working.length ? `${working.length} working` : 'Live'}`;
+    liveChip.setAttribute('aria-expanded', String(!livePanel.hidden));
+    if (livePanel.hidden) return;
+    const row = (ic, text, sub, cls = '') => `<div class="lv${cls}">${gl(ic, 13)}<span class="lt">${esc(text)}</span>${sub ? `<span class="ls">${esc(sub)}</span>` : ''}</div>`;
+    livePanel.innerHTML = `<div class="lh">Now${chatClient ? ` · ${esc(chatClient.name)}` : ''}</div>`
+      + (working.length ? working.map(w => row('pulse', `${w.profile || 'An account'}${w.client && !chatClient ? ` (${w.client})` : ''}: ${w.doing}`, agoS(w.updated), ' now')).join('')
+        : `<div class="lv mut">${gl('dot', 9)}<span class="lt">Nobody is working right now.</span></div>`)
+      + `<div class="lh">Last 2 hours</div>`
+      + (events.length ? events.slice(0, 15).map(e => row(KIND_ICON[e.kind] || 'target', evLine(e) + (e.subreddit ? ` · r/${e.subreddit}` : ''), agoS(e.updated || e.at), e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : '')).join('')
+        : `<div class="lv mut">${gl('dot', 9)}<span class="lt">Nothing yet.</span></div>`);
+  }
+  liveChip.onclick = e => { e.stopPropagation(); livePanel.hidden = !livePanel.hidden; renderLive(); };
+  livePanel.onclick = e => e.stopPropagation();
+  document.addEventListener('click', () => { if (!livePanel.hidden) { livePanel.hidden = true; renderLive(); } });
+  handlers.activity = m => { live = { working: m.working || [], events: m.events || [] }; renderLive(); };
+  setInterval(() => { if (!livePanel.hidden) renderLive(); }, 30000); // "3m ago" keeps moving
 
   // slash commands: actions run at once; prompts drop a starter into the box
   const COMMANDS = [

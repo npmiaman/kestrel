@@ -111,3 +111,38 @@ def test_a_name_that_matches_no_client_can_be_created_from_the_list(panel):
 def test_a_refused_client_says_why(panel):
     panel.evaluate("() => window.postMessage({ type: 'clientError', text: 'Only owners and admins can add clients.' }, '*')")
     panel.wait_for_selector(".msg.err:has-text('Only owners and admins can add clients.')")
+
+
+# ---- the live chip and drawer: what every session is doing, in the VS Code panel ----
+def live(panel, working, events):
+    panel.evaluate("([w, e]) => window.postMessage({ type: 'activity', working: w, events: e }, '*')", [working, events])
+
+
+def test_the_live_chip_counts_whos_working_and_opens_the_drawer(panel):
+    import time as _t
+    now = _t.time()
+    live(panel, [{"profile": "acme-1", "client": "Acme", "client_id": 1, "doing": "Messaging u/bob", "updated": now},
+                 {"profile": "beta-1", "client": "Beta Co", "client_id": 2, "doing": "Browsing r/x", "updated": now}],
+         [{"kind": "dm", "target": "alice", "status": "done", "profile": "acme-2", "client_id": 1, "subreddit": "saas", "updated": now - 120},
+          {"kind": "comment", "target": "/r/x/comments/1/t", "title": "Need a CRM", "status": "claimed", "profile": "beta-1", "client_id": 2, "updated": now}])
+    panel.wait_for_selector("#live:not([hidden])")
+    assert panel.inner_text("#live").strip() == "2 working" and panel.locator("#live svg").count() == 1
+    panel.click("#live")
+    text = panel.inner_text("#livePanel")
+    assert "acme-1 (Acme): Messaging u/bob" in text and "beta-1 (Beta Co): Browsing r/x" in text
+    assert "acme-2 DMed u/alice · r/saas" in text and 'beta-1 is commenting on "Need a CRM"' in text
+    # a chat for one client shows that client's work only
+    panel.evaluate("() => window.postMessage({ type: 'client', client: { id: 1, name: 'Acme' } }, '*')")
+    panel.wait_for_function("document.getElementById('live').textContent.includes('1 working')")
+    text = panel.inner_text("#livePanel")
+    assert "acme-1" in text and "beta-1" not in text
+    panel.mouse.click(5, 400)  # clicking elsewhere closes it
+    assert panel.locator("#livePanel").is_hidden()
+
+
+def test_nobody_working_says_live_and_nothing_yet(panel):
+    live(panel, [], [])
+    panel.wait_for_selector("#live:not([hidden])")
+    assert panel.inner_text("#live").strip() == "Live"
+    panel.click("#live")
+    assert "Nobody is working right now." in panel.inner_text("#livePanel") and "Nothing yet." in panel.inner_text("#livePanel")

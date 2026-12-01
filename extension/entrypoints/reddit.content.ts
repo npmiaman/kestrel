@@ -1,4 +1,5 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
+import { ActivityPanel, startActivity } from '../lib/page/activity';
 import type { CommentData, DmResult, PostData, ReadMeta } from '../lib/types';
 import { GhostCursor } from '../lib/page/cursor';
 import { deepQueryAll, editorText, findClickables, inViewport, isVisible, pageText, typeInto, typoLog } from '../lib/page/dom';
@@ -555,9 +556,10 @@ async function handle(msg: any): Promise<unknown> {
  *  extension's own copy removes its cursor and stops answering. The bridge's copy is the one that drives. */
 const BRIDGE_MARK = 'data-kestrel-bridge';
 let standDown = false;
+const activity = new ActivityPanel(); // the team's live activity (only filled in a Kestrel browser, by its session)
 function standDownForBridge() {
   if (standDown || (window as any).__kestrel) return; // the bridge's own copy never stands down
-  const yieldNow = () => { standDown = true; cursor.unmount(); };
+  const yieldNow = () => { standDown = true; cursor.unmount(); activity.unmount(); };
   if (document.documentElement.hasAttribute(BRIDGE_MARK)) return yieldNow();
   new MutationObserver((_m, obs) => {
     if (document.documentElement.hasAttribute(BRIDGE_MARK)) { yieldNow(); obs.disconnect(); }
@@ -569,6 +571,7 @@ export default defineContentScript({
   runAt: 'document_idle',
   main() {
     cursor.mount(() => chrome.runtime.sendMessage({ type: 'user-stop' }));
+    startActivity(activity, () => !standDown);
     standDownForBridge();
     const applyPace = (s: { pace?: number } | undefined) => (userPace.v = clamp(s?.pace ?? 1, 0.5, 2));
     chrome.storage.local.get('settings').then((r) => applyPace(r.settings as { pace?: number } | undefined));

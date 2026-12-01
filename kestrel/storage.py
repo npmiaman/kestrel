@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS kestrel_events(id {pk}, team_id {int} NOT NULL, kind 
   profile_id {int}, user_id {int}, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at {real} NOT NULL, updated {real} NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS kestrel_live ON kestrel_events(team_id, kind, target) WHERE status IN ('claimed','done','blocked');
 CREATE INDEX IF NOT EXISTS kestrel_by_team ON kestrel_events(team_id, kind, subreddit, at);
+CREATE TABLE IF NOT EXISTS kestrel_presence(profile_id {int} PRIMARY KEY, team_id {int} NOT NULL, doing TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '', updated {real} NOT NULL);
 CREATE TABLE IF NOT EXISTS kestrel_accounts(team_id {int} NOT NULL, profile_id {int} PRIMARY KEY, username TEXT NOT NULL,
   updated {real} NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS kestrel_acct_user ON kestrel_accounts(team_id, username);

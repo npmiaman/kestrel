@@ -221,3 +221,42 @@ def test_in_the_panel_client_run_is_live_only_when_it_sends():
           "t.present('mcp__kestrel__client_run',{client:'Acme',mode:'full'}).title]))")
     out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=__file__.rsplit("/tests/", 1)[0]).stdout
     assert json.loads(out) == [False, True, "Agent full on all of Acme's sessions"]
+
+
+# ---- live: activity() and already_handled() ----
+def live_backend(tmp_path, client=None, seen_log=None):
+    def h(r: httpx.Request):
+        if r.url.path == "/v1/clients":
+            return httpx.Response(200, json=CLIENTS)
+        if r.url.path == "/v1/activity":
+            assert r.url.params["client_id"] == str(client or 0)
+            return httpx.Response(200, json={"now": 1000, "working": [{"profile": "acme-1", "profile_id": 10, "client": "Acme", "client_id": 1, "doing": "Messaging u/bob", "url": "x", "updated": 999}],
+                                             "events": [{"id": 5, "kind": "dm", "target": "alice", "status": "claimed", "profile": "acme-2", "client": "Acme", "subreddit": "saas", "updated": 998, "error": ""}]})
+        if r.url.path == "/v1/seen":
+            body = json.loads(r.content)
+            if seen_log is not None:
+                seen_log.append(body)
+            return httpx.Response(200, json={"seen": {"alice": {"kind": "dm", "status": "done", "profile": "acme-2", "subreddit": "saas", "at": 1, "body": "sealed"}}})
+        return httpx.Response(200, json=PROFILES)
+    return Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path, client=client)
+
+
+def test_activity_says_who_is_working_on_what_and_what_just_happened(tmp_path):
+    out = live_backend(tmp_path).activity(minutes=30)
+    assert out["working_now"] == [{"profile": "acme-1", "profile_id": 10, "client": "Acme", "doing": "Messaging u/bob", "updated": 999}]
+    assert out["recent"][0]["status"] == "claimed" and "url" not in out["recent"][0]
+    assert "don't start the same thing" in out["note"]
+
+
+def test_a_locked_chat_sees_its_own_clients_activity(tmp_path):
+    live_backend(tmp_path, client=1).activity()  # the fake app checks client_id=1 was asked for
+
+
+def test_already_handled_splits_the_list_into_handled_and_free(tmp_path):
+    log = []
+    out = live_backend(tmp_path, seen_log=log).already_handled("dm", ["alice", " bob ", ""])
+    assert log == [{"kind": "dm", "targets": ["alice", "bob"]}]
+    assert out["free"] == ["bob"] and out["handled"]["alice"]["profile"] == "acme-2" and "body" not in out["handled"]["alice"]
+    with pytest.raises(RuntimeError, match="kind must be"):
+        live_backend(tmp_path).already_handled("email", ["x"])
+    assert live_backend(tmp_path).already_handled("dm", []) == {"handled": {}, "free": []}

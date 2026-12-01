@@ -14,6 +14,7 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 - Never type or ask for a Reddit password. Sign-in is a human step.
 - Stop on any suspension, captcha, shadow-limit or repeated failure. Report it, don't work around it.
 - Report only what tools returned. If you didn't check something, say so.
+- Never duplicate work: call already_handled before queueing, writing or commenting, and activity before starting a job; skip anything 'claimed' (in progress) or 'done'.
 - Client work happens only on that client's own sessions, with that client's product. Never use one client's account or wording for another.
 
 ## `work_for_a_client`: Do something for one client (find leads, write, reply, report...) on that client's own sessions
@@ -21,11 +22,12 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 **When:** The person names a client: 'for Acme, find people...', 'how is Beta doing?', 'reply to Acme's DMs'.
 
 1. `clients()`: Find the client (by name) and its sessions. Use ONLY those profile ids from here on.
-2. `agent_op(id='<id>', op='product_show')`: On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it.
-3. `client_run(client='Acme', mode='find')`: To put the agent to work on ALL the client's sessions at once: opens them (within the running-browser limit) and runs the mode on each. Read the per-session result: some may wait for a free slot.
-4. `fleet()`: How the client's sessions are doing, and is each `proxied`?
-5. `playbook(name='find_leads')`: For a specific job instead (write_dms, handle_replies, comment_campaign, report...), follow its playbook on the client's session ids only.
-6. `client_stop(client='Acme', close_browsers=True)`: When the client's work is done, or to free browser slots for the next client.
+2. `activity(client='Acme', minutes=120)`: What is already happening for this client right now (and what just happened): don't start anything a session is already doing.
+3. `agent_op(id='<id>', op='product_show')`: On one of its sessions: is this client's product set up? If not, follow set_up_product on it, then team_publish so the client's other sessions share it.
+4. `client_run(client='Acme', mode='find')`: To put the agent to work on ALL the client's sessions at once: opens them (within the running-browser limit) and runs the mode on each. Read the per-session result: some may wait for a free slot.
+5. `fleet()`: How the client's sessions are doing, and is each `proxied`?
+6. `playbook(name='find_leads')`: For a specific job instead (write_dms, handle_replies, comment_campaign, report...), follow its playbook on the client's session ids only.
+7. `client_stop(client='Acme', close_browsers=True)`: When the client's work is done, or to free browser slots for the next client.
 
 **Stop if:**
 - The client has no sessions yet: ask the person to add one (with its own proxy) in the app, or use profile_create with client=<name> and a proxy they give you.
@@ -108,9 +110,10 @@ Every kind of job Claude can do with Kestrel, as the exact tool calls. Claude re
 3. `browse_reddit_feed(subreddit='saas', sort='new', max_posts=10)`: Candidate posts in a subreddit where the problem shows up. Read-only.
 4. `read_reddit_thread(url='https://www.reddit.com/r/saas/comments/abc123/', dwell_seconds=12)`: READ the thread before anyone goes on the list: what they wrote, what was already answered, who is asking vs. who is selling.
 5. `agent_job(id='<id>', kind='scan', args={'url': 'https://www.reddit.com/r/saas/comments/abc123/', 'no_score': True})`: OR, for threads you already picked: queue the people on a Reddit page into the account without scoring (you grade them next).
-6. `leads_add(id='<id>', leads=[{'username': 'someuser', 'post_url': 'https://www.reddit.com/r/saas/comments/abc123/', 'post_title': '...', 'subreddit': 'saas', 'snippet': 'what they actually wrote', 'reason': 'why they match', 'fit': 80, 'specifics': ['a concrete detail']}])`: Queue each person you judged a real fit, with the evidence: their own words (snippet), why they fit (reason), your grade (fit 0-100), and the concrete things they wrote (specifics). Skips anyone already known, contacted, on the team's list or one of our accounts.
-7. `leads(id='<id>', status='queued')`: Review the queue: for anything the scan queued, read snippet and reason yourself and lead_skip the ones that aren't real fits.
-8. `agent_op(id='<id>', op='leads_import', args={'text': 'someuser\notheruser'})`: OR: queue a plain list of usernames you already have, one per line.
+6. `already_handled(kind='dm', targets=['someuser', 'otheruser'])`: Before queueing: drop anyone another account already DMed, or is DMing right now (any client). Queue only the 'free' ones.
+7. `leads_add(id='<id>', leads=[{'username': 'someuser', 'post_url': 'https://www.reddit.com/r/saas/comments/abc123/', 'post_title': '...', 'subreddit': 'saas', 'snippet': 'what they actually wrote', 'reason': 'why they match', 'fit': 80, 'specifics': ['a concrete detail']}])`: Queue each person you judged a real fit, with the evidence: their own words (snippet), why they fit (reason), your grade (fit 0-100), and the concrete things they wrote (specifics). Skips anyone already known, contacted, on the team's list or one of our accounts.
+8. `leads(id='<id>', status='queued')`: Review the queue: for anything the scan queued, read snippet and reason yourself and lead_skip the ones that aren't real fits.
+9. `agent_op(id='<id>', op='leads_import', args={'text': 'someuser\notheruser'})`: OR: queue a plain list of usernames you already have, one per line.
 
 **Stop if:**
 - You can't point to something THEY wrote that shows the problem: don't queue them.

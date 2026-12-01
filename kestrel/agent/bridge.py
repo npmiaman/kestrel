@@ -22,6 +22,7 @@ class Bridge:
         self.pace = min(2.0, max(0.5, pace))
         self.stop_flag = False
         self.on_tick = None  # called on every check()/poll, on the thread that owns the browser
+        self.on_hud = None  # called with every status-bar text: the session tells the team what it's doing (live.py)
         self._shim = (ASSETS / "shim.js").read_text(encoding="utf-8")
         self._script = (ASSETS / "reddit.js").read_text(encoding="utf-8")
 
@@ -168,6 +169,11 @@ class Bridge:
             self.nap(0.25)
 
     def hud(self, text: str) -> None:
+        if self.on_hud:
+            try:
+                self.on_hud(text, self.page.url if text else "")
+            except Exception:
+                pass
         try:
             self.cmd({"cmd": "hud", "text": text}, 5)
         except Exception:

@@ -77,3 +77,15 @@ test('a panel can add a client: it is made in the app, and refusals come back as
     f.stop();
   } finally { srv.close(); }
 });
+
+test("Claude's brief carries the live picture: who is working on what, and the last 2 hours", () => {
+  const now = 10000;
+  const act = { working: [{ profile: 'acme-1', client: 'Acme', client_id: 1, doing: 'Messaging u/bob' }, { profile: 'beta-1', client: 'Beta', client_id: 2, doing: 'Browsing r/x' }],
+    events: [{ kind: 'dm', target: 'alice', status: 'done', profile: 'acme-2', client: 'Acme', client_id: 1, subreddit: 'saas', updated: now - 600 },
+             { kind: 'comment', target: '/r/x/comments/1/t', title: 'Old', status: 'done', profile: 'acme-1', client_id: 1, updated: now - 9000 }] };
+  const all = lib.liveSnapshot(act, null, now);
+  assert.match(all, /acme-1 \(Acme\): Messaging u\/bob/); assert.match(all, /beta-1 \(Beta\): Browsing r\/x/);
+  assert.match(all, /acme-2 \(Acme\) DMed u\/alice in r\/saas, 10 min ago/); assert.doesNotMatch(all, /Old/);
+  assert.doesNotMatch(lib.liveSnapshot(act, { id: 1, name: 'Acme' }, now), /beta-1/, 'a chat for one client sees that client');
+  assert.match(lib.liveSnapshot(null, null), /not available/);
+});

@@ -221,6 +221,34 @@ class Backend:
             done.append(r)
         return {"client": c["name"], "sessions": done, "note": f"{len(done)} open session(s) of {c['name']}." if done else f"None of {c['name']}'s sessions is open here."}
 
+    # ---- live: what every session is doing, and what the team has already handled ----
+    def activity(self, client: int | str | None = None, minutes: float = 60) -> dict:
+        """Who is working on what right now, and what the team did in the last `minutes` (newest first). Limited to one client when
+        given (or when this server is locked to one)."""
+        import urllib.parse
+        cid = self._the_client(client)["id"] if client not in (None, "") or self.client is not None else 0
+        after = time.time() - max(1.0, min(float(minutes), 7 * 1440)) * 60
+        r = self._api("GET", "/activity?" + urllib.parse.urlencode({"after": after, "client_id": cid, "limit": 150}))
+        slim = lambda e: {k: e.get(k) for k in ("kind", "target", "subreddit", "title", "status", "profile", "profile_id", "client", "updated")}
+        working = [{k: w.get(k) for k in ("profile", "profile_id", "client", "doing", "updated")} for w in r["working"]]
+        events = [slim(e) for e in r["events"]]
+        return {"working_now": working, "recent": events,
+                "note": (f"{len(working)} session(s) working now; {len(events)} action(s) in the last {int(minutes)} min. "
+                         "status 'claimed' means an account is doing it right now: don't start the same thing elsewhere.")}
+
+    def already_handled(self, kind: str, targets: list[str]) -> dict:
+        """Which of these people (kind dm/lead/reply: usernames) or threads (comment/upvote: links) the team has already handled or is
+        handling right now, by any account for any client. Check before queueing or writing, not just before sending."""
+        if kind not in ("dm", "lead", "reply", "comment", "upvote", "post"):
+            raise RuntimeError("kind must be dm, lead, reply, comment, upvote or post")
+        targets = [str(t).strip() for t in targets if str(t).strip()][:500]
+        if not targets:
+            return {"handled": {}, "free": []}
+        seen = self._api("POST", "/seen", {"kind": kind, "targets": targets}).get("seen") or {}
+        handled = {t: {k: e.get(k) for k in ("kind", "status", "profile", "subreddit", "title", "at")} for t, e in seen.items()}
+        return {"handled": handled, "free": [t for t in targets if t not in seen],
+                "note": "Only work on the 'free' ones. 'claimed' = another account is on it right now; 'done' = already done."}
+
     def check_scope(self, pids: list[int]) -> None:
         """A server started for one client never touches another client's sessions (nor ones outside any client)."""
         if self.client is None or not pids:
@@ -665,7 +693,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -743,6 +771,18 @@ def register(srv, backend: Backend) -> None:
     def client_stop(client: str | None = None, close_browsers: bool = False) -> dict:
         """Stop the agent on every open session of one client. close_browsers=true also closes and saves them, freeing browser slots."""
         return b.client_stop(client, close_browsers)
+
+    @tool
+    def activity(client: str | None = None, minutes: float = 60) -> dict:
+        """LIVE: every session working right now (what it's doing) and what the team did in the last `minutes`, across all accounts.
+        Call it before starting work and between batches, so you never start what another session is already doing."""
+        return b.activity(client, minutes)
+
+    @tool
+    def already_handled(kind: str, targets: list[str]) -> dict:
+        """Before you queue, write to, or comment on anything: which of these the team already handled or is handling right now.
+        kind: dm/lead/reply (targets = usernames) or comment/upvote (targets = thread links) or post (titles). Work only on 'free'."""
+        return b.already_handled(kind, targets)
 
     @tool
     def profiles() -> list[dict]:

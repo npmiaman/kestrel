@@ -435,6 +435,12 @@ class Client:
     def kestrel_set_account(self, tid: int, pid: int, username: str) -> dict:
         return self.j("PUT", f"/teams/{tid}/kestrel/accounts/{pid}", {"username": username})
 
+    def kestrel_presence(self, tid: int, pid: int, doing: str, url: str = "") -> dict:
+        return self.j("PUT", f"/teams/{tid}/kestrel/presence/{pid}", {"doing": doing, "url": url})
+
+    def kestrel_activity(self, tid: int, after: float = 0, client_id: int = 0, limit: int = 200) -> dict:
+        return self.j("GET", f"/teams/{tid}/kestrel/activity?after={after}&client_id={client_id}&limit={limit}")
+
     def kestrel_accounts(self, tid: int) -> list:
         return self.j("GET", f"/teams/{tid}/kestrel/accounts")
 

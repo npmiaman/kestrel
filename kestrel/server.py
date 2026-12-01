@@ -206,6 +206,11 @@ class ClientSetupIn(BaseModel):
     base_version: int = 0
 
 
+class PresenceIn(BaseModel):
+    doing: str = Field(default="", max_length=300)  # what the session is doing right now ("" = nothing): its status-bar text, plain
+    url: str = Field(default="", max_length=500)
+
+
 class AuditIn(BaseModel):
     action: str
     profile_id: Optional[int] = None
@@ -731,6 +736,7 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             need_edit(lvl)
             con.execute("UPDATE profiles SET deleted=1, updated=? WHERE id=?", (time.time(), pid))
             con.execute("DELETE FROM locks WHERE profile_id=?", (pid,))
+            con.execute("DELETE FROM kestrel_presence WHERE profile_id=?", (pid,))
             audit(con, p["team_id"], user["id"], "profile.deleted", pid, p["name"])
         return {"ok": True}
 
@@ -1249,6 +1255,46 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             need_role(con, tid, user)
             rows = con.execute(q + " ORDER BY id DESC LIMIT ?", (*args, min(limit, 1000))).fetchall()
             return [pev(con, r) for r in rows]
+
+    # ---- live activity: what every session is doing right now, and what the team just did (claims and their outcome)
+    PRESENCE_TTL = 90  # a session that hasn't said anything for this long isn't shown as working
+
+    @app.put("/teams/{tid}/kestrel/presence/{pid}")
+    def kestrel_presence(tid: int, pid: int, body: PresenceIn, user=Depends(current_user)):
+        with db.tx() as con:
+            need_role(con, tid, user)
+            p, _ = profile_access(con, pid, user)
+            if p["team_id"] != tid:
+                raise HTTPException(404, "profile not found")
+            con.execute("INSERT INTO kestrel_presence(profile_id,team_id,doing,url,updated) VALUES(?,?,?,?,?) "
+                        "ON CONFLICT(profile_id) DO UPDATE SET doing=excluded.doing, url=excluded.url, updated=excluded.updated",
+                        (pid, tid, body.doing.strip(), body.url.strip(), time.time()))
+        return {"ok": True}
+
+    @app.get("/teams/{tid}/kestrel/activity")
+    def kestrel_activity(tid: int, after: float = 0, limit: int = 200, client_id: int = 0, user=Depends(current_user)):
+        """For live views: every session working right now, and the team's actions changed since `after` (default: last 24h),
+        newest first. Bodies (the messages themselves) are left out: they're sealed, and a feed doesn't need them."""
+        now = time.time()
+        since = after if after > 0 else now - 86400
+        with db.tx() as con:
+            need_role(con, tid, user)
+            names = {r["id"]: (r["name"], r["client_id"]) for r in con.execute("SELECT id, name, client_id FROM profiles WHERE team_id=?", (tid,))}
+            clients = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM clients WHERE team_id=?", (tid,))}
+
+            def who(pid):
+                name, cid = names.get(pid, (None, None))
+                return {"profile_id": pid, "profile": name, "client_id": cid, "client": clients.get(cid)}
+            working = [dict(who(r["profile_id"]), doing=r["doing"], url=r["url"], updated=r["updated"])
+                       for r in con.execute("SELECT * FROM kestrel_presence WHERE team_id=? AND doing<>'' AND updated>? ORDER BY updated DESC",
+                                            (tid, now - PRESENCE_TTL))]
+            rows = con.execute("SELECT id, kind, target, subreddit, title, url, profile_id, status, error, at, updated FROM kestrel_events "
+                               "WHERE team_id=? AND updated>? ORDER BY updated DESC LIMIT ?", (tid, since, max(1, min(limit, 1000)))).fetchall()
+            events = [dict(dict(r), **who(r["profile_id"])) for r in rows]
+        if client_id:
+            working = [w for w in working if w["client_id"] == client_id]
+            events = [e for e in events if e["client_id"] == client_id]
+        return {"now": now, "working": working, "events": events}
 
     @app.get("/teams/{tid}/kestrel/summary")
     def kestrel_summary(tid: int, days: float = 14, user=Depends(current_user)):

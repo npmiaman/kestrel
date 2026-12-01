@@ -592,6 +592,21 @@ def make_app() -> FastAPI:
         c = client()
         return client_bulk(c, team(c), cid, body)
 
+    # ---- live team activity, for the VS Code panel and Claude's tools
+    @app.get("/v1/activity")
+    def v1_activity(after: float = 0, client_id: int = 0, limit: int = 200):
+        c = client()
+        return c.kestrel_activity(team(c), after=after, client_id=client_id, limit=limit)
+
+    @app.post("/v1/seen")
+    def v1_seen(body: dict):
+        c = client()
+        kind = str(body.get("kind") or "")
+        if kind not in ("dm", "lead", "reply", "comment", "upvote", "post"):
+            raise BadInput("kind must be dm, lead, reply, comment, upvote or post")
+        targets = [str(t) for t in (body.get("targets") or [])][:500]
+        return c.kestrel_seen(team(c), kind, targets) if targets else {"seen": {}}
+
     @app.get("/v1/clients")
     def v1_clients():
         c = client()

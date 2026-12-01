@@ -61,6 +61,8 @@
     playbook: ['book', i => `Playbook: ${n(i.name).replace(/_/g, ' ')}`, 'read'],
     // ---- profiles
     clients: ['briefcase', () => 'Listing clients', 'read'],
+    activity: ['pulse', i => `Live activity${i.client ? ` · ${n(i.client)}` : ''}`, 'read'],
+    already_handled: ['check', i => `Checking ${count(i.targets, 'target')} against the team's work`, 'read'],
     client_run: ['play', i => `Agent ${n(i.mode || 'find')} on all of ${i.client ? n(i.client) : "this client"}'s sessions`, 'fleet'],
     client_stop: ['stop', i => `Stopping ${i.client ? n(i.client) : "this client"}'s agents${i.close_browsers ? ' and browsers' : ''}`, 'fleet'],
     profiles: ['card', () => 'Listing profiles', 'read'],

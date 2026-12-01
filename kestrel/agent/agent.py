@@ -179,7 +179,7 @@ class Agent:
         name = sub["name"]
         self.st.log("info", f"Browsing r/{name}")
         self.record("action.browse", f"r/{name}")
-        self.b.hud(f"🕊 Browsing <b>r/{name}</b>")
+        self.b.hud(f"Browsing <b>r/{name}</b>")
         self.b.click_nav(f"/r/{name}", f"{REDDIT}/r/{name}/")
         sub["last_visited"] = time.time()
         self.st.save()
@@ -196,7 +196,7 @@ class Agent:
 
         if self.s.get("writer") == "claude":
             return self._browse_like_a_person(name, posts)  # Claude finds and grades; this session just behaves like a person on the sub
-        self.b.hud(f"🕊 Reading people in <b>r/{name}</b>…")
+        self.b.hud(f"Reading people in <b>r/{name}</b>…")
         results = self.ingest([dict(id=p["id"], kind="post", author=p["author"], subreddit=p.get("subreddit") or name,
                                     title=p["title"], text=p.get("body") or p["title"], post_url=p["permalink"],
                                     post_title=p["title"]) for p in posts])
@@ -206,7 +206,7 @@ class Agent:
 
         for p, r in ranked:
             self.b.check()
-            self.b.hud(f"🕊 Reading <b>{p['title'][:40]}…</b>")
+            self.b.hud(f"Reading <b>{p['title'][:40]}…</b>")
             self.b.click_nav(p["permalink"], REDDIT + p["permalink"])
             rp = self.b.cmd({"cmd": "readPost"}, 240)
             dwell = rp.get("dwell") or rp.get("seconds") or 30
@@ -226,7 +226,7 @@ class Agent:
         Nobody is queued and nothing is scored: finding is Claude's job (leads_add / opportunity_add)."""
         for p in random.sample(posts, min(2, len(posts))):
             self.b.check()
-            self.b.hud(f"🕊 Reading <b>{p['title'][:40]}…</b>")
+            self.b.hud(f"Reading <b>{p['title'][:40]}…</b>")
             self.b.click_nav(p["permalink"], REDDIT + p["permalink"])
             rp = self.b.cmd({"cmd": "readPost"}, 240)
             self.record("action.read", f"r/{name}: '{p['title'][:60]}' ({rp.get('dwell') or rp.get('seconds') or 30}s)")
@@ -280,7 +280,7 @@ class Agent:
     def _send_dm(self, lead: dict) -> None:
         u = lead["username"]
         self.st.log("info", f"DMing u/{u}")
-        self.b.hud(f"🕊 Messaging <b>u/{u}</b>")
+        self.b.hud(f"Messaging <b>u/{u}</b>")
         self.b.navigate(f"{REDDIT}/user/{u}/")
         res = self.b.cmd({"cmd": "dm", "text": lead["message"]}, 240)
         if not res.get("ok") and res.get("code") == "no-chat-button":
@@ -408,7 +408,7 @@ class Agent:
                     g = governor.check_dm(self.st)
                     if not any(l["status"] in ("ready", "queued") for l in self.st.leads.values()):
                         break
-                    self.b.hud("🕊 Waiting before the next DM…")
+                    self.b.hud("Waiting before the next DM…")
                     self.b.wait(5 if g["ok"] else min(g.get("wait", 20), 120))
                 return
             while time.time() < end:
@@ -461,7 +461,7 @@ class Agent:
         self.b.ready()
         u = lead["username"]
         self.st.log("info", f"Replying to u/{u}")
-        self.b.hud(f"🕊 Replying to <b>u/{u}</b>")
+        self.b.hud(f"Replying to <b>u/{u}</b>")
         self.b.navigate(f"{REDDIT}/user/{u}/")
         res = self.b.cmd({"cmd": "dm", "text": text}, 240)
         if not res.get("ok") and res.get("code") == "no-chat-button":
@@ -660,7 +660,7 @@ class Agent:
             pass  # no private messages API on this page; the chat page below may have it all
         pm.sort(key=lambda m: m.get("at") or 0)
         chat: dict = {}
-        self.b.hud(f"🕊 Reading the conversation with <b>u/{u}</b>")
+        self.b.hud(f"Reading the conversation with <b>u/{u}</b>")
         try:
             self.b.navigate(f"{REDDIT}/user/{u}/")
             opened = self.b.cmd({"cmd": "openChat"}, 120)
@@ -691,7 +691,7 @@ class Agent:
             raise RuntimeError("Messaging is paused on this account (rate limit or captcha). Not replying.")
         self.b.ready()
         self.st.log("info", f"Replying to u/{e['author']} in r/{e['subreddit']}")
-        self.b.hud(f"🕊 Replying to <b>u/{e['author']}</b>")
+        self.b.hud(f"Replying to <b>u/{e['author']}</b>")
         self.b.navigate(e["context_url"])
         res = self.b.cmd({"cmd": "replyToComment", "commentId": e["comment_id"], "text": text}, 180)
         self.b.hud("")
@@ -797,7 +797,7 @@ class Agent:
         try:
             self.b.ready()
             self.st.log("info", f"Submitting a post to r/{sub}: {i['title'][:60]}")
-            self.b.hud(f"🕊 Posting in <b>r/{sub}</b>")
+            self.b.hud(f"Posting in <b>r/{sub}</b>")
             self.b.navigate(f"{REDDIT}/r/{sub}/submit?type=TEXT")
             try:
                 r = self.b.cmd({"cmd": "submitPost", "title": i["title"], "body": i["body"]}, 300)

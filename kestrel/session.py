@@ -30,6 +30,11 @@ def interactive(context, pid: int, info: dict, *, home: Path, log: Callable[[str
         from .agent.central import CentralBrain
         central = CentralBrain(client, info["team_id"], pid)
     host = host_factory(pid, home, central)
+    live = None
+    if central is not None:  # live activity: this session tells the team what it's doing, and every Reddit tab shows the team's
+        from .agent.live import LiveFeed
+        live = LiveFeed(central)
+        host.live = live
     px = info.get("proxy") or {}  # whether this browser is on a proxy, and its label: never the address or the credentials
     # proxy_id says "same proxy as that profile?" without the address or credentials (a hash of server+username: a gateway that hands each
     # account its own sticky username is different identities on one host)
@@ -54,6 +59,10 @@ def interactive(context, pid: int, info: dict, *, home: Path, log: Callable[[str
             if closed.is_set():
                 break
             host.pump(context)
+            if live is not None:
+                live.push(context)
     finally:
         host.shutdown()  # stop any running agent and persist Kestrel state before the profile is packed and uploaded
+        if live is not None:
+            live.close()
         ctl.close()

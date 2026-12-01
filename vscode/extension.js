@@ -143,7 +143,7 @@ class Chat {
       '--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
       '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
       '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
-      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client),
+      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client),
       '--disable-slash-commands', '--setting-sources', 'local',
       '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
     for (const d of attDirs) args.push('--add-dir', d);
@@ -251,6 +251,7 @@ class Binding {
     this.webview.postMessage({ type: 'fleet', ...this.hub.fleet.state });
     this.webview.postMessage({ type: 'clients', clients: this.hub.fleet.clients });
     this.webview.postMessage({ type: 'client', client: chat.meta.client || null });
+    if (this.hub.fleet.activity) this.webview.postMessage({ type: 'activity', ...this.hub.fleet.activity });
     this.webview.postMessage(this.hub.historyMsg(this));
     this.retitle();
   }
@@ -312,13 +313,25 @@ class Binding {
 // chip and "Stop agents". When nothing answers, it starts the app itself (kestrel.autoStartApp), at most once a minute.
 const appPort = () => Number(process.env.KESTREL_APP_PORT) || 4510;
 const START_GAP_MS = 60000;
+const LIVE_EVERY_MS = 5000; // live activity: a session's status changes every few seconds
 // Wait this long after the app first stops answering before starting it, so a supervisor that restarts it (launchd, systemd)
 // gets there first and two copies don't fight over the port.
 const DOWN_GRACE_MS = 12000;
 class Fleet {
-  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, signin: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; this.lastStart = 0; this.downSince = 0; this.recheck = null; this.clients = []; }
-  start() { this.poll(); this.timer = setInterval(() => this.poll(), 20000); }
-  stop() { clearInterval(this.timer); clearTimeout(this.recheck); }
+  constructor(hub) { this.hub = hub; this.key = null; this.state = { up: false, signin: false, running: 0, noProxy: 0 }; this.timer = null; this.profiles = []; this.lastStart = 0; this.downSince = 0; this.recheck = null; this.clients = []; this.activity = null; this.liveTimer = null; }
+  start() { this.poll(); this.timer = setInterval(() => this.poll(), 20000); this.liveTimer = setInterval(() => this.pollActivity(), LIVE_EVERY_MS); }
+  stop() { clearInterval(this.timer); clearInterval(this.liveTimer); clearTimeout(this.recheck); }
+  // What every session is doing and what the team just did (last 2 hours), for the panel's live drawer and Claude's brief.
+  async pollActivity() {
+    if (!this.state.up || this.state.signin) return;
+    try {
+      const r = await this.getJson(`/v1/activity?after=${Date.now() / 1000 - 7200}&limit=60`);
+      const next = { working: r.working || [], events: (r.events || []).slice(0, 40), at: r.now };
+      const same = this.activity && JSON.stringify([next.working, next.events]) === JSON.stringify([this.activity.working, this.activity.events]);
+      this.activity = next;
+      if (!same) this.hub.broadcastActivity?.();
+    } catch { /* the next poll tries again */ }
+  }
   kestrel() { return resolveKestrel(workspaceDir()); }
   // Start `kestrel app --no-window` detached, so it outlives VS Code. If another copy (e.g. launchd's) wins the port, this one just exits.
   ensureApp(now = Date.now()) {
@@ -492,6 +505,7 @@ class Hub {
   }
   broadcastFleet() { for (const b of this.bindings) b.webview.postMessage({ type: 'fleet', ...this.fleet.state }); }
   broadcastClients() { for (const b of this.bindings) b.webview.postMessage({ type: 'clients', clients: this.fleet.clients }); }
+  broadcastActivity() { for (const b of this.bindings) b.webview.postMessage({ type: 'activity', ...(this.fleet.activity || {}) }); }
   broadcastState() { for (const b of this.bindings) b.webview.postMessage(uiState(!!b.chat?.running)); }
   titleChanged(chat) { for (const b of chat.views) b.retitle(); this.historyChanged(); }
 

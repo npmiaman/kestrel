@@ -27,6 +27,9 @@ from .runner import make_llm, state_path
 from .state import State
 
 MODES = ("find", "dm", "full")
+JOB_WORDS = {"run": "Running the agent ({mode})", "setup": "Setting up the product", "scan": "Reading the page for people",
+             "send": "Sending approved DMs", "post": "Posting a comment", "replies": "Checking replies", "submit": "Publishing a post",
+             "doctor": "Checking Reddit's page layout", "warmup": "Warming up the account"}
 NEEDS_LLM = {"setup", "discover"}
 
 
@@ -45,11 +48,17 @@ class KestrelHost:
         self.last: dict | None = None
         self.bridge: Bridge | None = None
         self.should_stop: Callable[[], bool] = lambda: False  # Ctrl+C / `kestrel stop` on the session: ends a running job too
+        self.live = None  # LiveFeed: tells the team what this session is doing (set by the session when it has the central brain)
 
     def tick_for(self, bridge: Bridge) -> Callable[[], None]:
         """Called by the bridge on every step: answer control requests, and wind a job down if the session was told to stop."""
         def tick() -> None:
             self.service()
+            if self.live:  # a job blocks the session loop, so the Reddit tabs get the team's activity from here meanwhile
+                try:
+                    self.live.push(bridge.page.context)
+                except Exception:
+                    pass
             if self.should_stop():
                 bridge.stop_flag = True
         return tick
@@ -188,6 +197,9 @@ class KestrelHost:
                 page.goto("https://www.reddit.com/", wait_until="domcontentloaded", timeout=45_000)
             bridge = Bridge(page, args["pace"] if args.get("pace") is not None else self.st.settings["pace"])
             bridge.on_tick = self.tick_for(bridge)
+            if self.live:
+                bridge.on_hud = self.live.set
+                self.live.set(JOB_WORDS.get(kind, kind).format(mode=args.get("mode") or "find"))
             with self.lock:
                 if self.state == "stopping":
                     raise Stop()
@@ -209,6 +221,8 @@ class KestrelHost:
             self.st.save()
             with self.lock:
                 self.bridge, self.state, self.job = None, "idle", None
+            if self.live:
+                self.live.set("")
             self.service()
 
     def shutdown(self) -> None:
