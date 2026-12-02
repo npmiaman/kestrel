@@ -52,17 +52,39 @@ const uiState = running => ({ type: 'state', v: VERSION, running, mode: mode(), 
 
 // ---------------------------------------------------------------------------------------------------------------------
 class Store {
+  // Every chat lives in two places: here as JSON files (a cache that works with the app down) and in the Kestrel app's chats
+  // database (~/.kestrel-app/chats.db), which is the real history: it outlives this folder and is shared by every VS Code
+  // window. sync() merges them both ways; save() writes here at once and sends what's new to the database soon after.
   constructor(dir) {
     this.dir = dir;
     fs.mkdirSync(dir, { recursive: true });
     this.indexPath = path.join(dir, 'index.json');
-    this.index = new Map();
-    try { for (const m of JSON.parse(fs.readFileSync(this.indexPath, 'utf8'))) this.index.set(m.id, m); } catch { /* first run */ }
+    this.deletedPath = path.join(dir, 'deleted.json');
+    this.index = this.readIndex();
+    this.deleted = this.readDeleted();
+    for (const id of this.deleted) this.index.delete(id);
     this.timers = new Map();
+    this.pushTimers = new Map();
+    this.synced = new Map(); // chat id -> how many of its events the database has
+    this.remote = null; // the Fleet (talks to the app); set by the Hub
+    this.live = id => null; // the open Chat for an id, if this window has it
   }
+  readIndex() { const m = new Map(); try { for (const x of JSON.parse(fs.readFileSync(this.indexPath, 'utf8'))) m.set(x.id, x); } catch { /* first run */ } return m; }
+  readDeleted() { try { return new Set(JSON.parse(fs.readFileSync(this.deletedPath, 'utf8'))); } catch { return new Set(); } }
   file(id) { return path.join(this.dir, `${id}.json`); }
   load(id) {
     try { return JSON.parse(fs.readFileSync(this.file(id), 'utf8')).log || []; } catch { return []; }
+  }
+  // Another VS Code window may have added or deleted chats since this one loaded: merge before writing, never overwrite theirs.
+  writeIndex() {
+    for (const id of this.readDeleted()) this.deleted.add(id);
+    for (const [id, m] of this.readIndex()) {
+      const mine = this.index.get(id);
+      if (!this.deleted.has(id) && (!mine || (m.updated || 0) > (mine.updated || 0)) && fs.existsSync(this.file(id))) this.index.set(id, m);
+    }
+    for (const id of this.deleted) this.index.delete(id);
+    fs.writeFileSync(this.indexPath, JSON.stringify([...this.index.values()]));
+    fs.writeFileSync(this.deletedPath, JSON.stringify([...this.deleted].slice(-2000)));
   }
   save(chat, now) { // debounced per chat; `now` flushes immediately (end of turn, deactivate)
     if (!chat.meta.title) return; // a chat joins history once it has a first message
@@ -71,15 +93,63 @@ class Store {
     const write = () => {
       this.timers.delete(chat.id);
       fs.writeFileSync(this.file(chat.id), JSON.stringify({ meta: chat.meta, log: chat.log }));
-      fs.writeFileSync(this.indexPath, JSON.stringify([...this.index.values()]));
+      this.writeIndex();
     };
     if (now) write(); else this.timers.set(chat.id, setTimeout(write, 600));
+    clearTimeout(this.pushTimers.get(chat.id));
+    this.pushTimers.set(chat.id, setTimeout(() => { this.pushTimers.delete(chat.id); this.push(chat.id, chat.meta, chat.log, chat).catch(() => {}); }, now ? 0 : 1500));
+  }
+  // Send a chat's new events to the database (all of them when it has none, or the log was trimmed or got out of step).
+  async push(id, meta, log, chat) {
+    if (!this.remote) return;
+    const have = this.synced.get(id);
+    let start = have === undefined || (chat && chat.resync) || have > log.length ? 0 : have;
+    let r = await this.remote.request('PUT', `/v1/chats/${encodeURIComponent(id)}`, { meta, start, events: log.slice(start) });
+    if (r && r.need_from !== undefined) r = await this.remote.request('PUT', `/v1/chats/${encodeURIComponent(id)}`, { meta, start: 0, events: log });
+    if (r && r.deleted) { this.dropLocal(id); return; } // deleted in another window
+    if (r && typeof r.events === 'number') { this.synced.set(id, r.events); if (chat) chat.resync = false; }
+  }
+  dropLocal(id) {
+    clearTimeout(this.timers.get(id)); this.timers.delete(id);
+    this.deleted.add(id); this.index.delete(id);
+    try { fs.unlinkSync(this.file(id)); } catch { }
+    this.writeIndex();
   }
   remove(id) {
-    clearTimeout(this.timers.get(id)); this.timers.delete(id);
-    this.index.delete(id);
-    try { fs.unlinkSync(this.file(id)); } catch { }
-    fs.writeFileSync(this.indexPath, JSON.stringify([...this.index.values()]));
+    this.dropLocal(id);
+    if (this.remote) this.remote.request('DELETE', `/v1/chats/${encodeURIComponent(id)}`).catch(() => {}); // retried by sync() if the app is down
+  }
+  // Merge with the database: take chats it has that are newer or missing here, send it the ones it's missing or that are newer
+  // here, and apply deletions both ways. Returns true when this window's history changed.
+  async sync() {
+    if (!this.remote) return false;
+    const remote = await this.remote.request('GET', '/v1/chats?all=1');
+    let changed = false;
+    const seen = new Set();
+    for (const r of remote || []) {
+      seen.add(r.id);
+      if (r.deleted) { if (this.index.has(r.id) && !this.live(r.id)?.running) { this.dropLocal(r.id); changed = true; } else this.deleted.add(r.id); continue; }
+      if (this.deleted.has(r.id)) { await this.remote.request('DELETE', `/v1/chats/${encodeURIComponent(r.id)}`).catch(() => {}); continue; }
+      const mine = this.index.get(r.id);
+      if (!mine || (r.updated || 0) > (mine.updated || 0)) {
+        if (this.live(r.id)) continue; // open here: this window's copy wins and is pushed as it changes
+        const full = await this.remote.request('GET', `/v1/chats/${encodeURIComponent(r.id)}`);
+        const meta = { ...full.meta }; delete meta.events;
+        fs.writeFileSync(this.file(r.id), JSON.stringify({ meta, log: full.log }));
+        this.index.set(r.id, meta); this.synced.set(r.id, full.log.length); changed = true;
+      } else if ((mine.updated || 0) > (r.updated || 0) || r.events !== (this.synced.get(r.id) ?? r.events)) {
+        const live = this.live(r.id);
+        await this.push(r.id, mine, live ? live.log : this.load(r.id), live);
+      } else this.synced.set(r.id, r.events);
+    }
+    for (const [id, meta] of this.index) { // here but not in the database yet (made while the app was down, or before it had one)
+      if (seen.has(id)) continue;
+      const live = this.live(id);
+      this.synced.delete(id);
+      await this.push(id, meta, live ? live.log : this.load(id), live);
+    }
+    if (changed) this.writeIndex();
+    return changed;
   }
   list() { return [...this.index.values()].sort((a, b) => b.updated - a.updated); }
 }
@@ -110,7 +180,7 @@ class Chat {
 
   post(msg) { for (const b of this.views) b.webview.postMessage(msg); }
   emit(msg) {
-    this.log.push(msg); if (this.log.length > 4000) this.log.shift();
+    this.log.push(msg); if (this.log.length > 4000) { this.log.shift(); this.resync = true; } // trimmed: the database gets the whole log next
     this.post(msg);
     this.meta.updated = Date.now();
     this.hub.store.save(this);
@@ -453,6 +523,7 @@ class Fleet {
     });
   }
   async poll() {
+    this.hub.store?.sync().then(changed => { if (changed) this.hub.historyChanged(); }, () => {}); // chats <-> the app's database
     let next;
     try {
       this.profiles = await this.profilesNow();
@@ -503,6 +574,7 @@ class Hub {
     this.lastPanel = null;
     this.lastEditor = vscode.window.activeTextEditor;
     this.fleet = new Fleet(this);
+    this.store.remote = this.fleet; this.store.live = id => this.chats.get(id);
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(ed => { if (ed) this.lastEditor = ed; }));
   }
   newChat() {

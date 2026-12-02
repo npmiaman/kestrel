@@ -689,6 +689,33 @@ def make_app() -> FastAPI:
         targets = [str(t) for t in (body.get("targets") or [])][:500]
         return c.kestrel_seen(team(c), kind, targets) if targets else {"seen": {}}
 
+    # ---- the VS Code panel's chats, kept in ~/.kestrel-app/chats.db (see chats.py)
+    @app.get("/v1/chats")
+    def v1_chats(all: int = 0):
+        from . import chats
+        return chats.db().index(include_deleted=bool(all))
+
+    @app.get("/v1/chats/{cid}")
+    def v1_chat(cid: str):
+        from . import chats
+        c = chats.db().get(cid)
+        if c is None:
+            raise HTTPException(404, "no such chat")
+        return c
+
+    @app.put("/v1/chats/{cid}")
+    def v1_save_chat(cid: str, body: dict):
+        from . import chats
+        try:
+            return chats.db().save(cid, body.get("meta") or {}, list(body.get("events") or []), int(body.get("start") or 0))
+        except ValueError as e:
+            raise BadInput(str(e))
+
+    @app.delete("/v1/chats/{cid}")
+    def v1_delete_chat(cid: str):
+        from . import chats
+        return chats.db().delete(cid)
+
     @app.get("/v1/clients")
     def v1_clients():
         c = client()
