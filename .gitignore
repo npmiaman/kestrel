@@ -15,6 +15,7 @@ kestrel/web_ui/
 /reddit_session_data/
 *.png
 !/vscode/media/icon.png
+!/kestrel/templates/pigeon.png
 /test_*.py
 /warmup_*.py
 /browse_*.py
