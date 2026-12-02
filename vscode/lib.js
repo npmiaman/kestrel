@@ -148,4 +148,14 @@ class MessageQueue {
   }
 }
 
-module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MessageQueue, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };
+// invoice_create / agreement_create / document_open results ({pdf, preview: [page images], number, ...} as text) -> the document
+// to show, or null.
+function docToOpen(content) {
+  for (const c of content || []) {
+    if (c.t !== 'text') continue;
+    try { const r = JSON.parse(c.v); if (r && typeof r.pdf === 'string' && /\.pdf$/i.test(r.pdf) && Array.isArray(r.preview)) return r; } catch { /* not JSON */ }
+  }
+  return null;
+}
+
+module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MessageQueue, docToOpen, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };

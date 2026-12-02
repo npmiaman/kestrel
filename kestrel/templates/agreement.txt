@@ -1,0 +1,41 @@
+# Services Agreement
+
+This Services Agreement ("Agreement") is made on {start_date} between {provider}, {address} ("Provider"), and {client}, {client_address} ("Client").
+
+## 1. Services
+The Provider will deliver the following services to the Client:
+{services}
+
+## 2. Term
+This Agreement starts on {start_date} and runs for {term}. It continues after that only if both parties agree in writing.
+
+## 3. Fees and payment
+The Client will pay the Provider {fee}, plus applicable taxes ({tax_label}).
+{payment_terms}
+Payment is made to the Provider's account named on each invoice.
+
+## 4. Client responsibilities
+The Client will give the Provider the information, approvals and access the services need, on time. Where the Client must approve content before it is posted, the Provider waits for that approval.
+
+## 5. Confidentiality
+Each party keeps the other's non-public business information confidential and uses it only for this Agreement, during the term and for two years after it ends.
+
+## 6. Ownership
+Content the Provider creates for the Client under this Agreement belongs to the Client once it has been paid for. The Provider keeps its own tools, methods and accounts.
+
+## 7. No guarantee of results
+The Provider will do the work with reasonable skill and care. Results on third-party platforms (such as reach, rankings, removals or replies) depend on those platforms and their users, and are not guaranteed.
+
+## 8. Termination
+Either party may end this Agreement with {notice_days} days' written notice. Fees for work done up to the end date remain payable.
+
+## 9. Limitation of liability
+Neither party is liable for indirect or consequential losses. Each party's total liability under this Agreement is limited to the fees paid in the three months before the claim.
+
+## 10. Governing law
+This Agreement is governed by the laws of India. The courts at {jurisdiction} have exclusive jurisdiction.
+
+## 11. Other terms
+{extra_terms}
+
+SIGN

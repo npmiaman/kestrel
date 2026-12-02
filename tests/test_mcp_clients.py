@@ -313,3 +313,18 @@ def test_tracker_open_hands_the_panel_the_sheet_and_says_when_there_is_none(tmp_
     assert out["client"] == "Acme" and out["sheet_url"].endswith("/a")
     with pytest.raises(RuntimeError, match="Beta Co has no tracker sheet yet"):
         b.tracker_open("Beta")
+
+
+def test_claude_makes_a_document_and_hears_what_is_missing(tmp_path):
+    seen = []
+    doc = {"id": 3, "kind": "invoice", "number": "PGN-2026-003", "client": "Ishit", "pdf": "/x/Invoice_PGN-2026-003_Ishit_2026-12-02.pdf",
+           "file_name": "Invoice_PGN-2026-003_Ishit_2026-12-02.pdf", "preview": ["/x/p1.png"], "missing": ["our GSTIN"], "amount": 47200.0}
+
+    def h(r: httpx.Request):
+        seen.append((r.method, r.url.path, json.loads(r.content) if r.content else None))
+        return httpx.Response(200, json=doc)
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path)
+    out = b.invoice_create(client="Ishit", items=[{"description": "Pilot", "rate": 40000}], notes="", date="")
+    assert seen[-1] == ("POST", "/v1/documents/invoice", {"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}]})  # blanks left out
+    assert out["pdf"].endswith(".pdf") and out["preview"] == ["/x/p1.png"] and "our GSTIN" in out["note"] and "billing_details" in out["note"]
+    assert b.document_open(3)["file_name"] == doc["file_name"] and seen[-1][:2] == ("GET", "/v1/documents/3")

@@ -173,6 +173,38 @@ class Backend:
         r = self._api("PATCH", f"/clients/{c['id']}", {"sheet_url": url})
         return {"client": r["name"], "sheet_url": r.get("sheet_url") or None}
 
+    # ---- invoices and agreements (documents.py): Claude collects the details, Kestrel makes the PDF; the panel opens a preview
+    def _doc(self, d: dict, made: bool = False) -> dict:
+        out = {k: d.get(k) for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status", "pdf", "file_name", "preview", "missing")}
+        miss = d.get("missing") or []
+        out["note"] = ((f"Made {d['file_name']} and opened its preview for the person. " if made else f"Opened {d['file_name']} for the person. ")
+                       + (f"It has gaps printed as [missing: ...]: {', '.join(miss)}. Ask the person for them; our own details go in with "
+                          "billing_details(updates), then make it again." if miss else "Nothing is missing."))
+        return out
+
+    def billing_details(self, updates: dict | None = None) -> dict:
+        r = self._api("PUT", "/billing", updates) if updates else self._api("GET", "/billing")
+        return {"details": r["details"], "missing": r["missing"], "fields": r["fields"],
+                "note": "Our side of every invoice and agreement. Fill the missing ones before sending anything to a client."}
+
+    def invoice_create(self, **details) -> dict:
+        return self._doc(self._api("POST", "/documents/invoice", {k: v for k, v in details.items() if v not in (None, "")}), made=True)
+
+    def agreement_create(self, **details) -> dict:
+        return self._doc(self._api("POST", "/documents/agreement", {k: v for k, v in details.items() if v not in (None, "")}), made=True)
+
+    def documents(self, client: str | None = None, kind: str | None = None) -> dict:
+        import urllib.parse
+        q = urllib.parse.urlencode({k: v for k, v in (("client", client or ""), ("kind", kind or "")) if v})
+        rows = self._api("GET", "/documents" + (f"?{q}" if q else ""))
+        return {"documents": rows, "note": f"{len(rows)} document(s), newest first. document_open(id) shows one to the person."}
+
+    def document_open(self, id: int) -> dict:
+        return self._doc(self._api("GET", f"/documents/{int(id)}"))
+
+    def document_status(self, id: int, status: str) -> dict:
+        return self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
+
     def client_run(self, client: int | str | None = None, mode: str = "find", minutes: float | None = None, headless: bool = False) -> dict:
         """Start the agent on every session of one client: open the browsers that aren't open (as many as the running-browser limit
         allows), then run `mode` on each open one. Never touches another client's sessions. Returns what happened to each session."""
@@ -741,7 +773,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -864,6 +896,51 @@ def register(srv, backend: Backend) -> None:
         """A client's activity for its Google Sheet tracker: every comment, post and DM its sessions made in the last `days`, with the
         text, links, subreddit and the Reddit username. Use it for the 'tracker' to-dos."""
         return b.tracker_log(client, days)
+
+    @tool
+    def billing_details(updates: dict | None = None) -> dict:
+        """Our business details printed on every invoice and agreement (name, address, GSTIN, PAN, bank account, IFSC, UPI, who
+        signs, courts' city, invoice prefix, tax rate, payment days). No arguments: read them and see what's missing. updates:
+        {field: value} to save the ones the person gives you."""
+        return b.billing_details(updates)
+
+    @tool
+    def invoice_create(client: str, items: list[dict], client_company: str = "", client_address: str = "", client_gstin: str = "",
+                       client_email: str = "", date: str = "", due_days: int | None = None, tax_rate: float | None = None,
+                       notes: str = "", period: str = "") -> dict:
+        """Make a PDF invoice for a client and open its preview for the person. items: [{"description", "quantity" (default 1),
+        "rate"}] (amounts before tax; tax is added at our rate unless tax_rate is given). date: YYYY-MM-DD (default today);
+        period: what it covers, e.g. "1-31 Dec 2026". Numbered in order automatically. Ask for anything you don't know rather
+        than guessing; whatever's still missing comes back in `missing`."""
+        return b.invoice_create(client=client, items=items, client_company=client_company, client_address=client_address,
+                                client_gstin=client_gstin, client_email=client_email, date=date, due_days=due_days, tax_rate=tax_rate,
+                                notes=notes, period=period)
+
+    @tool
+    def agreement_create(client: str, services: list[str], fee: str, client_company: str = "", client_address: str = "",
+                         client_signatory: str = "", client_title: str = "", start_date: str = "", term_months: int | None = None,
+                         payment_terms: str = "", notice_days: int = 30, extra_terms: str = "") -> dict:
+        """Make a PDF services agreement with a client and open its preview for the person. services: what we'll do, one item
+        each; fee: e.g. "INR 40,000 per month"; start_date YYYY-MM-DD; term_months: how long. Ask for anything you don't know;
+        whatever's still missing comes back in `missing`."""
+        return b.agreement_create(client=client, services=services, fee=fee, client_company=client_company, client_address=client_address,
+                                  client_signatory=client_signatory, client_title=client_title, start_date=start_date,
+                                  term_months=term_months, payment_terms=payment_terms, notice_days=notice_days, extra_terms=extra_terms)
+
+    @tool
+    def documents(client: str | None = None, kind: str | None = None) -> dict:
+        """Invoices and agreements made so far (newest first), optionally for one client or one kind ("invoice"/"agreement")."""
+        return b.documents(client, kind)
+
+    @tool
+    def document_open(id: int) -> dict:
+        """Show the person a document: opens its preview in a Kestrel tab, with buttons to open the PDF or show it in Finder."""
+        return b.document_open(id)
+
+    @tool
+    def document_status(id: int, status: str) -> dict:
+        """Mark a document: invoices draft / sent / paid / cancelled; agreements draft / sent / signed / cancelled."""
+        return b.document_status(id, status)
 
     @tool
     def tracker_open(client: str | None = None) -> dict:

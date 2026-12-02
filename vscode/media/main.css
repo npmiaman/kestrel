@@ -414,3 +414,4 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .crow .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crow .cc,.crow .cq{flex-shrink:0;font-size:11px}
 .crow .dside{flex-shrink:0}
+.crow .warn{color:var(--vscode-editorWarning-foreground,#c90)}

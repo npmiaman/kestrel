@@ -320,6 +320,11 @@ class Chat {
           const s = lib.trackerToOpen(content);
           if (s) this.hub.openSheet(s.client, s.sheet_url);
         }
+        // invoice_create / agreement_create / document_open: show the document's preview in its own tab
+        if (!b.is_error && /^mcp__kestrel__(invoice_create|agreement_create|document_open)$/.test(this.toolNames?.get(b.tool_use_id) || '')) {
+          const d = lib.docToOpen(content);
+          if (d) this.hub.openDocument(d);
+        }
       }
     } else if (ev.type === 'result') {
       this.emit({ type: 'result', cost: ev.total_cost_usd, ms: ev.duration_ms, tokens: this.tok.done, thinking: this.tok.doneThink, error: ev.is_error ? (ev.result || 'error') : null });
@@ -429,6 +434,8 @@ class Binding {
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
     else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
+    else if (m.type === 'openDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => this.hub.openDocument(d),
+      e => vscode.window.showWarningMessage(`Couldn't open that document: ${e.message || e}`));
     else if (m.type === 'todo') { // the Home view's to-do list: add an item, or tick one off / back on (a person ticking it says "done by hand")
       const f = this.hub.fleet;
       const call = m.op === 'add' ? f.request('POST', '/v1/todos', { title: String(m.title || '').slice(0, 200) })
@@ -724,6 +731,22 @@ class Hub {
     panel.onDidDispose(() => this.sheets.delete(s.id));
     this.sheets.set(s.id, panel);
   }
+  // An invoice or agreement in its own tab: its pages as images (VS Code can't show PDFs), with Open PDF and Show in Finder.
+  openDocument(d) {
+    const pages = (d.preview || []).filter(p => fs.existsSync(p));
+    this.docs = this.docs || new Map();
+    const old = this.docs.get(d.pdf);
+    if (old) { old.webview.html = documentHtml(d, pages, crypto.randomBytes(16).toString('hex')); old.reveal(); return; }
+    const panel = vscode.window.createWebviewPanel('kestrel.document', d.number || d.file_name || 'Document', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+    panel.iconPath = { light: vscode.Uri.joinPath(this.context.extensionUri, 'media', 'kestrel-light.svg'), dark: vscode.Uri.joinPath(this.context.extensionUri, 'media', 'kestrel-dark.svg') };
+    panel.webview.html = documentHtml(d, pages, crypto.randomBytes(16).toString('hex'));
+    panel.webview.onDidReceiveMessage(m => {
+      if (m.type === 'openPdf') vscode.env.openExternal(vscode.Uri.file(d.pdf));
+      else if (m.type === 'reveal') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf));
+    });
+    panel.onDidDispose(() => this.docs.delete(d.pdf));
+    this.docs.set(d.pdf, panel);
+  }
   openPanel(chat, opts = {}) {
     // New sessions open as another tab next to the existing Kestrel tabs; only the first one opens beside the editor.
     const anchor = this.lastPanel || [...this.bindings].map(b => b.panel).filter(Boolean).pop();
@@ -736,6 +759,30 @@ class Hub {
     for (const b of this.bindings) if (b.panel && b.panel === this.lastPanel) return b;
     return [...this.bindings].pop();
   }
+}
+
+function documentHtml(d, pages, nonce) {
+  const e = x => String(x ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const imgs = pages.map((p, i) => `<img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}" alt="Page ${i + 1} of ${e(d.file_name)}">`).join('');
+  const miss = (d.missing || []).length ? `<div class="miss">Missing: ${e(d.missing.join(', '))}. Ask Kestrel to fill them in and make it again.</div>` : '';
+  const ico = path => `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${path}</svg>`;
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>html,body{margin:0;background:var(--vscode-editor-background);color:var(--vscode-foreground);font:13px var(--vscode-font-family)}
+.bar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 12px;border-bottom:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background)}
+.bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar .st{opacity:.65;white-space:nowrap}.sp{flex:1}
+button{display:inline-flex;align-items:center;gap:6px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:4px 10px;font:inherit;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+.miss{margin:12px auto 0;max-width:820px;padding:8px 12px;border-radius:6px;border:1px solid var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
+.pages{display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px}
+.pages img{display:block;width:min(820px,100%);height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.35);border-radius:2px}
+.none{padding:40px;text-align:center;opacity:.7}</style></head><body>
+<div class="bar"><b>${e(d.file_name || d.number)}</b><span class="st">${e([d.kind, d.status, pages.length ? `${pages.length} page${pages.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span><div class="sp"></div>
+<button id="pdf">${ico('<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>')}Open PDF</button>
+<button id="reveal">${ico('<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>')}Show in Finder</button></div>${miss}
+<div class="pages">${imgs || '<div class="none">No preview: the PDF is missing. Ask Kestrel to make it again.</div>'}</div>
+<script nonce="${nonce}">const vs=acquireVsCodeApi();document.getElementById('pdf').onclick=()=>vs.postMessage({type:'openPdf'});
+document.getElementById('reveal').onclick=()=>vs.postMessage({type:'reveal'});</script></body></html>`;
 }
 
 function sheetHtml(name, s, nonce) {
@@ -849,4 +896,4 @@ function deactivate() {
   if (!hub) return;
   for (const c of hub.chats.values()) { c.stop(); hub.store.save(c, true); }
 }
-module.exports = { activate, deactivate, Hub, Chat, Store, Binding, Fleet };
+module.exports = { activate, deactivate, Hub, Chat, Store, Binding, Fleet, documentHtml };

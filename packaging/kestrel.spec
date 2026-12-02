@@ -5,7 +5,7 @@
 import sys
 from PyInstaller.utils.hooks import collect_all
 
-datas, binaries, hidden = [("../kestrel/ui.html", "kestrel"), ("../kestrel/viewer.html", "kestrel"),
+datas, binaries, hidden = [("../kestrel/ui.html", "kestrel"), ("../kestrel/viewer.html", "kestrel"), ("../kestrel/templates", "kestrel/templates"),
                             ("../kestrel/agent/assets", "kestrel/agent/assets")], [], []  # Kestrel's content script + shim
 import os
 if os.path.isdir("../kestrel/web_ui"):  # the Next.js UI, built beforehand with `npm run build` in web/

@@ -637,6 +637,14 @@ def make_app() -> FastAPI:
     def v1_delete_todo(xid: int):
         return client().delete_todo(xid)
 
+    def recent_documents() -> list:
+        try:
+            from . import documents
+            return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status")} | {"missing": len(d["missing"])}
+                    for d in documents.records().list()[:6]]
+        except Exception:  # documents never break the Home view
+            return []
+
     # ---- the VS Code panel's Home: everything at a glance in one call
     @app.get("/v1/dashboard")
     def v1_dashboard():
@@ -672,7 +680,7 @@ def make_app() -> FastAPI:
                 "limits": {k: {"used": used.get(k, 0), "cap": lim.get(key)} for k, key in KINDS.items()},
                 "stuck": summary.get("stuck_claims", 0), "open_now": sum(1 for p in ps if p.get("running_here")),
                 "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"],
-                "todos": todos_now(c, tid)}
+                "todos": todos_now(c, tid), "documents": recent_documents()}
 
     # ---- live team activity, for the VS Code panel and Claude's tools
     @app.get("/v1/activity")
@@ -688,6 +696,67 @@ def make_app() -> FastAPI:
             raise BadInput("kind must be dm, lead, reply, comment, upvote or post")
         targets = [str(t) for t in (body.get("targets") or [])][:500]
         return c.kestrel_seen(team(c), kind, targets) if targets else {"seen": {}}
+
+    # ---- invoices and agreements (documents.py): PDFs in ~/.kestrel-app/documents/, recorded in documents.db
+    def doc_out(d: dict) -> dict:
+        from . import documents
+        pages = [str(p) for p in documents.preview(d["path"])] if Path(d["path"]).exists() else []
+        return {"id": d["id"], "kind": d["kind"], "number": d["number"], "client": d["client"], "date": d["date"], "amount": d["amount"],
+                "currency": d["currency"], "status": d["status"], "pdf": d["path"], "file_name": Path(d["path"]).name,
+                "preview": pages, "missing": d["missing"], "data": d["data"]}
+
+    def doc_call(fn, body: dict):
+        try:
+            return doc_out(fn(**body))
+        except (TypeError, ValueError) as e:
+            raise BadInput(str(e))
+
+    @app.get("/v1/billing")
+    def v1_billing():
+        from . import documents
+        b = documents.billing()
+        return {"details": b, "fields": documents.BILLING_FIELDS, "missing": [k for k in documents.BILLING_FIELDS if b.get(k) in (None, "")]}
+
+    @app.put("/v1/billing")
+    def v1_set_billing(body: dict):
+        from . import documents
+        try:
+            documents.set_billing(body)
+        except ValueError as e:
+            raise BadInput(str(e))
+        return v1_billing()
+
+    @app.post("/v1/documents/invoice")
+    def v1_invoice(body: dict):
+        from . import documents
+        return doc_call(documents.make_invoice, body)
+
+    @app.post("/v1/documents/agreement")
+    def v1_agreement(body: dict):
+        from . import documents
+        return doc_call(documents.make_agreement, body)
+
+    @app.get("/v1/documents")
+    def v1_documents(client: str = "", kind: str = "", limit: int = 50):
+        from . import documents
+        return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status", "path", "missing")}
+                for d in documents.records().list(client, kind)[:max(1, min(limit, 500))]]
+
+    @app.get("/v1/documents/{did}")
+    def v1_document(did: int):
+        from . import documents
+        d = documents.records().get(did)
+        if not d:
+            raise HTTPException(404, "no such document")
+        return doc_out(d)
+
+    @app.patch("/v1/documents/{did}")
+    def v1_document_status(did: int, body: dict):
+        from . import documents
+        try:
+            return doc_out(documents.records().set_status(did, str(body.get("status") or "")))
+        except ValueError as e:
+            raise BadInput(str(e))
 
     # ---- the VS Code panel's chats, kept in ~/.kestrel-app/chats.db (see chats.py)
     @app.get("/v1/chats")

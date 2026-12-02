@@ -154,3 +154,26 @@ test('messages sent while Claude works queue up and go out one by one; stopping 
   const left = new lib.MessageQueue([{ id: 'q1', text: 'from before the restart', attachments: [] }], true);
   assert.equal(left.take(), null);
 });
+
+test('a made or opened document comes back with its PDF and page images; anything else opens nothing', () => {
+  const doc = { number: 'PGN-2026-001', pdf: '/x/Invoice_PGN-2026-001_Ishit_2026-12-02.pdf', preview: ['/x/p1.png'] };
+  assert.deepEqual(lib.docToOpen([{ t: 'text', v: JSON.stringify(doc) }]), doc);
+  for (const bad of [[], null, [{ t: 'text', v: 'nope' }], [{ t: 'text', v: JSON.stringify({ pdf: '/x/a.docx', preview: [] }) }], [{ t: 'text', v: JSON.stringify({ pdf: '/x/a.pdf' }) }]])
+    assert.equal(lib.docToOpen(bad), null);
+});
+
+test("a document's preview tab shows its pages as images, says what's missing, and loads nothing from outside", () => {
+  const Module = require('node:module'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const load = Module._load;
+  Module._load = function (req, ...a) { return req === 'vscode' ? { workspace: { getConfiguration: () => ({ get: () => undefined }), workspaceFolders: [] }, window: {}, commands: {}, Uri: {}, ConfigurationTarget: {} } : load.call(this, req, ...a); };
+  const { documentHtml } = require('../extension.js');
+  Module._load = load;
+  const page = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kestrel-doc-')), 'p1.png');
+  fs.writeFileSync(page, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const h = documentHtml({ file_name: 'Invoice_PGN-2026-001_Acme_2026-12-02.pdf', kind: 'invoice', status: 'draft', missing: ['our GSTIN'] }, [page], 'abc');
+  assert.match(h, /<img src="data:image\/png;base64,iVBORw=="/);
+  assert.match(h, /Missing: our GSTIN/);
+  assert.match(h, /img-src data:;/);
+  assert.match(h, /Invoice_PGN-2026-001_Acme_2026-12-02\.pdf/);
+  assert.match(documentHtml({ file_name: 'x.pdf', missing: [] }, [], 'n'), /No preview: the PDF is missing/);
+});

@@ -554,7 +554,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.19';
+  const UI_VERSION = '0.7.20';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -874,6 +874,15 @@
     h += todoAdding ? `<div class="tnew"><span class="tc ghost"></span><input id="todoNew" placeholder="What needs doing?" maxlength="200" aria-label="New to-do"><button class="db pri sm" data-act="todoSave">Add</button></div>`
       : `<button class="tadd" data-act="todoAdd">${gl('plus', 12)} Add a to-do</button>`;
     h += '</div>';
+    // Documents: the latest invoices and agreements; click one to see its preview.
+    const docs = d.documents || [];
+    const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    h += `<div class="dh"><span>Documents</span><span class="dsub">invoices and agreements</span><span class="sp"></span><button class="dl" data-act="newDoc">${gl('plus', 12)} New</button></div>`;
+    h += docs.length ? `<div class="dcard dchats">${docs.map(x => `<button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
+        + `<span class="cst">${gl('file', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${esc(x.kind === 'invoice' ? 'Invoice' : 'Agreement')} · ${esc(x.client)}</span>`
+        + `${x.missing ? `<span class="dmut cq warn">${x.missing} missing</span>` : ''}${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}`
+        + `<span class="dside">${esc(x.status)}</span></button>`).join('')}</div>`
+      : `<div class="dquiet">${gl('file', 12)} None yet. Ask Kestrel for an invoice or an agreement.</div>`;
     // Chats: the most recent ones, straight from history (kept in the app's chats database); click one to open it.
     const SHOW_CHATS = 6, chats = histItems.slice(0, SHOW_CHATS);
     h += `<div class="dh"><span>Chats</span>${histItems.length ? `<span class="dsub">${histItems.length} saved</span>` : ''}<span class="sp"></span>`
@@ -944,6 +953,8 @@
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
+    else if (act === 'openDoc') vscode.postMessage({ type: 'openDocument', id: Number(b.dataset.doc) });
+    else if (act === 'newDoc') { setView('agent'); input.value = 'Make an invoice for '; input.focus(); input.dispatchEvent(new Event('input')); input.setSelectionRange(input.value.length, input.value.length); }
     else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }
     else if (act === 'allChats') { setView('agent'); openHist(); }
     else if (act === 'newChat') { vscode.postMessage({ type: 'new' }); setView('agent'); input.focus(); }
