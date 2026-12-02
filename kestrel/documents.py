@@ -533,6 +533,8 @@ def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_
         fee_text = money(float(fs.replace(",", "")), cur)
     else:  # their words ("INR 40,000 for the 6 weeks"); the font has no rupee sign, so it's written INR
         fee_text = re.sub(r"\s+", " ", fs.replace("\u20b9", "INR ").replace("Rs.", "INR "))
+    m = re.match(r"([A-Za-z]{3})\b", fee_text)
+    cur = m.group(1).upper() if m else cur  # the record's currency is the fee's ("USD 100"), else ours
     start = day(start_date)
     db = records()
     with db.lock, db.con() as c:

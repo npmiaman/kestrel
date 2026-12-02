@@ -144,6 +144,7 @@ def test_a_draft_agreement_is_remade_under_its_number_with_a_new_fee(home):
     g = d.make_agreement("Ishit", **AGREEMENT)
     h = d.make_agreement("Ishit", **dict(AGREEMENT, fee="USD 100"), number=g["number"], replace=True)
     assert h["number"] == g["number"] and h["data"]["fee"] == "USD 100" and "USD 100" in text_of(h["path"])
+    assert h["currency"] == "USD" and g["currency"] == "INR"  # the record follows the fee
     assert [x["number"] for x in d.records().list("Ishit")] == [g["number"]]
     with pytest.raises(ValueError, match="already a document numbered"):
         d.make_agreement("Ishit", **AGREEMENT, number=g["number"])  # without replace, a number is never reused
