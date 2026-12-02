@@ -1,8 +1,8 @@
-"""Invoices and agreements: PDFs with professional names, numbered in order, recorded, previewable, and honest about what's missing.
+"""Pigeon's invoice and agreement: PDFs in Pigeon's own formats, named well, numbered in order, recorded, previewable, and honest
+about what's missing.
 
 Run:  uv run pytest tests/test_documents.py
 """
-import json
 from pathlib import Path
 
 import pytest
@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 import kestrel.client as lc
 from kestrel import documents as d
 
-US = {"name": "Sample Agency", "address": "12 Sample Road, Bengaluru", "gstin": "29ABCDE1234F1Z5", "upi": "sample@upi",
-      "signatory_name": "A. Founder", "signatory_title": "Founder", "jurisdiction": "Bengaluru", "invoice_prefix": "PGN"}
+US = {"phone": "+91 70000 00000", "email": "hello@example.com", "address": "Sample Road, Mumbai 400077", "bank_account_name": "SAMPLE NAME",
+      "bank_name": "Sample Bank", "bank_account_number": "000123456789", "bank_ifsc": "SMPL0000001", "bank_swift": "SMPLINBB"}
+AGREEMENT = dict(start_date="2026-12-15", n_weeks=6, n_dms=120, n_comments=200, n_posts=8, fee="40000", client_company="Indic Roots")
 
 
 @pytest.fixture
@@ -22,45 +23,72 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_money_reads_the_indian_way():
-    assert d.money(5605000.5) == "INR 56,05,000.50" and d.money(999) == "INR 999.00" and d.money(1234567, "USD") == "USD 1,234,567.00"
+def text_of(path) -> str:
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(str(path))
+    try:
+        return "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+    finally:
+        doc.close()
 
 
-def test_an_invoice_is_a_named_numbered_pdf_with_the_right_totals(home):
+def test_money_formats():
+    assert d.amount(3000) == "INR 3000.00"  # the invoice's way
+    assert d.money(4000000) == "INR 40,00,000" and d.money(40000.5) == "INR 40,000.50" and d.money(1234567, "USD") == "USD 1,234,567"
+
+
+def test_the_invoice_reads_like_pigeons_own(home):
     d.set_billing(US)
-    a = d.make_invoice("Ishit", [{"description": "Reddit pilot – December", "rate": 40000}, {"description": "Setup", "quantity": 2, "rate": 3750}],
-                       client_company="Indic Roots Pvt Ltd", date="2026-12-02")
+    a = d.make_invoice("Titru", [{"description": "Pigeon 6 Week Pilot", "quantity": 1, "rate": 3000}], client_company="TITRU PRODUCTS PRIVATE LIMITED",
+                       client_phone="+91 99192 44112", client_address="Civil Lines, Prayagraj", date="2026-11-30", due_date="2026-12-01")
     p = Path(a["path"])
-    assert p.name == "Invoice_PGN-2026-001_Indic-Roots-Pvt-Ltd_2026-12-02.pdf" and p.read_bytes()[:5] == b"%PDF-"
-    assert p.parent == home / "documents" / "Ishit"
-    assert a["data"]["subtotal"] == 47500 and a["data"]["tax"] == 8550 and a["amount"] == 56050 and a["missing"] == []
-    assert a["data"]["due"] == "2026-12-09"  # 7 days by default
-    b = d.make_invoice("Acme", [{"description": "Setup", "rate": 1000}], date="2026-12-05", tax_rate=0)
-    assert b["number"] == "PGN-2026-002" and b["amount"] == 1000
-    assert d.make_invoice("Acme", [{"description": "x", "rate": 1}], date="2027-01-03")["number"] == "PGN-2027-001"  # new year, new run
-    with pytest.raises(ValueError, match="already a document numbered PGN-2026-002"):
-        d.make_invoice("Acme", [{"description": "x", "rate": 1}], number="PGN-2026-002")
+    assert p.name == "Invoice_36916_TITRU-PRODUCTS-PRIVATE-LIMITED_2026-11-30.pdf" and p.read_bytes()[:5] == b"%PDF-"
+    t = text_of(p)
+    for want in ("Pigeon", "Invoice", "Invoice No: 36916", "Date: Nov 30, 2026", "Billed to:", "TITRU PRODUCTS PRIVATE LIMITED",
+                 "Phone: +91 99192 44112", "Description", "Quantity", "Amount", "Pigeon 6 Week Pilot", "INR 3000.00",
+                 "Due Date: December 01, 2026", "Sub-Total", "Processing Fee", "00.00", "Total", "Contact", "Payment Info",
+                 "Beneficiary: SAMPLE NAME", "IFSC: SMPL0000001", "SWIFT/BIC: SMPLINBB"):
+        assert want in t, want
+    assert "GST" not in t and a["missing"] == [] and a["amount"] == 3000  # no tax line unless we charge tax
+    b = d.make_invoice("Acme", [{"description": "Setup", "quantity": 2, "rate": 500}], processing_fee=50, tax_rate=18, date="2026-12-05")
+    assert b["number"] == "36917" and b["amount"] == 1000 + 50 + 180 and "GST 18%" in text_of(b["path"])
+    assert b["data"]["due"] == "2026-12-12"  # 7 days by default
+    with pytest.raises(ValueError, match="already a document numbered 36917"):
+        d.make_invoice("Acme", [{"description": "x", "rate": 1}], number="36917")
     with pytest.raises(ValueError, match="at least one line"):
         d.make_invoice("Acme", [])
 
 
-def test_what_we_dont_know_is_printed_as_missing_and_reported(home):
+def test_an_invoice_says_what_it_is_missing(home):
     a = d.make_invoice("Ishit", [{"description": "Pilot", "rate": 100}])
-    assert set(a["missing"]) == {"our business name", "our address", "our GSTIN", "our bank account or UPI"}
-    g = d.make_agreement("Ishit", ["Comments"], "INR 40,000 per month")
-    assert {"provider", "jurisdiction", "term", "who signs for us"} <= set(g["missing"])
+    assert {"our contact phone", "our bank", "our account number", "the client's company or address"} <= set(a["missing"])
 
 
-def test_an_agreement_fills_the_template_and_signs_off(home):
-    d.set_billing(US)
-    g = d.make_agreement("Ishit", ["Reddit research", "Comments approved by the client"], "INR 40,000 per month",
-                         client_company="Indic Roots Pvt Ltd", client_address="Mumbai", start_date="2026-12-15", term_months=3)
-    assert Path(g["path"]).name == "Agreement_AGR-2026-001_Indic-Roots-Pvt-Ltd_2026-12-15.pdf" and g["missing"] == []
+def test_the_agreement_is_filled_in_never_a_form(home):
+    g = d.make_agreement("Ishit", **AGREEMENT)
+    p = Path(g["path"])
+    assert p.name == "Agreement_AGR-2026-001_Indic-Roots_2026-12-15.pdf"
+    t = text_of(p)
+    for want in ("Pigeon × Indic Roots", "starting 15 December 2026", "weeks", "120", "DMs", "200", "comments", "posts", "INR 40,000",
+                 "plus applicable taxes, billed in advance", "1. What we do", "17. The legal details",
+                 "valid electronic acceptance under the Information Technology Act, 2000", "Reddit marketing services agreement 1 of"):
+        assert want in t, want
+    assert "[missing" not in t and "{" not in t and g["missing"] == []
     pages = d.preview(g["path"])
-    assert len(pages) >= 1 and all(p.suffix == ".png" and p.stat().st_size > 1000 for p in pages)
     from PIL import Image
-    assert Image.open(pages[0]).size[0] > 1700  # rendered at 3x, so it stays sharp when zoomed in
+    assert len(pages) >= 4 and Image.open(pages[0]).size[0] > 1700  # rendered at 3x, sharp when zoomed in
     assert d.preview(g["path"]) == pages  # made once, then reused
+
+
+def test_the_agreement_refuses_until_every_field_is_there(home):
+    with pytest.raises(ValueError, match="needs: start date, number of DMs, fee"):
+        d.make_agreement("Ishit", n_comments=10, n_posts=2)
+    with pytest.raises(ValueError, match="4 or 6 weeks"):
+        d.make_agreement("Ishit", **dict(AGREEMENT, n_weeks=5))
+    with pytest.raises(ValueError, match="whole number"):
+        d.make_agreement("Ishit", **dict(AGREEMENT, n_dms="lots"))
+    g = d.make_agreement("Ishit", **dict(AGREEMENT, fee="₹40,000 for the 6 weeks"))
+    assert g["data"]["fee"] == "INR 40,000 for the 6 weeks"  # the font has no rupee sign
 
 
 def test_status_follows_the_document_kind(home):
@@ -74,23 +102,22 @@ def test_status_follows_the_document_kind(home):
 def test_billing_rejects_unknown_fields(home):
     with pytest.raises(ValueError, match="unknown billing field"):
         d.set_billing({"favourite_colour": "blue"})
-    assert d.set_billing({"gstin": "X"})["gstin"] == "X" and d.billing()["tax_rate"] == 18
+    assert d.set_billing({"gstin": "X"})["gstin"] == "X" and d.billing()["tax_rate"] == 0 and d.billing()["name"] == "Pigeon"
 
 
 def test_the_app_makes_lists_and_previews_documents(home):
     from kestrel.desktop import api_key, make_app
     app = TestClient(make_app(), base_url="http://127.0.0.1")
     h = {"X-API-Key": api_key()}
-    b = app.get("/v1/billing", headers=h).json()
-    assert "gstin" in b["missing"] and b["details"]["currency"] == "INR"
-    assert app.put("/v1/billing", json=US, headers=h).json()["missing"] == ["legal_name", "email", "phone", "pan", "website",
-        "bank_account_name", "bank_account_number", "bank_ifsc", "bank_name"]
-    r = app.post("/v1/documents/invoice", json={"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}]}, headers=h)
+    assert "bank_account_number" in app.get("/v1/billing", headers=h).json()["missing"]
+    assert app.put("/v1/billing", json=US, headers=h).json()["missing"] == ["upi", "gstin"]
+    r = app.post("/v1/documents/invoice", json={"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}], "client_company": "Ishit Co"}, headers=h)
     assert r.status_code == 200, r.text
     doc = r.json()
-    assert doc["file_name"].startswith("Invoice_PGN-") and doc["preview"] and Path(doc["preview"][0]).exists()
+    assert doc["file_name"].startswith("Invoice_36916_") and doc["preview"] and Path(doc["preview"][0]).exists()
     assert app.post("/v1/documents/invoice", json={"client": "Ishit", "items": []}, headers=h).status_code == 400
-    assert app.post("/v1/documents/agreement", json={"client": "Ishit", "services": ["x"], "fee": "INR 1"}, headers=h).status_code == 200
+    assert app.post("/v1/documents/agreement", json={"client": "Ishit", **AGREEMENT}, headers=h).status_code == 200
+    assert app.post("/v1/documents/agreement", json={"client": "Ishit"}, headers=h).status_code == 400
     assert [x["kind"] for x in app.get("/v1/documents", headers=h).json()] == ["agreement", "invoice"]
     assert app.patch(f"/v1/documents/{doc['id']}", json={"status": "sent"}, headers=h).json()["status"] == "sent"
     assert app.get("/v1/documents/999", headers=h).status_code == 404

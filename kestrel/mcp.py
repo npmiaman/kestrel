@@ -899,33 +899,35 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def billing_details(updates: dict | None = None) -> dict:
-        """Our business details printed on every invoice and agreement (name, address, GSTIN, PAN, bank account, IFSC, UPI, who
-        signs, courts' city, invoice prefix, tax rate, payment days). No arguments: read them and see what's missing. updates:
-        {field: value} to save the ones the person gives you."""
+        """Our details printed on every invoice (contact phone, email, address; beneficiary, bank, account number, IFSC,
+        SWIFT/BIC, UPI; GSTIN only if registered; tax rate, payment days, first invoice number). No arguments: read them and see
+        what's missing. updates: {field: value} to save the ones the person gives you."""
         return b.billing_details(updates)
 
     @tool
-    def invoice_create(client: str, items: list[dict], client_company: str = "", client_address: str = "", client_gstin: str = "",
-                       client_email: str = "", date: str = "", due_days: int | None = None, tax_rate: float | None = None,
-                       notes: str = "", period: str = "") -> dict:
-        """Make a PDF invoice for a client and open its preview for the person. items: [{"description", "quantity" (default 1),
-        "rate"}] (amounts before tax; tax is added at our rate unless tax_rate is given). date: YYYY-MM-DD (default today);
-        period: what it covers, e.g. "1-31 Dec 2026". Numbered in order automatically. Ask for anything you don't know rather
-        than guessing; whatever's still missing comes back in `missing`."""
-        return b.invoice_create(client=client, items=items, client_company=client_company, client_address=client_address,
-                                client_gstin=client_gstin, client_email=client_email, date=date, due_days=due_days, tax_rate=tax_rate,
-                                notes=notes, period=period)
+    def invoice_create(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
+                       client_email: str = "", client_gstin: str = "", date: str = "", due_date: str = "", due_days: int | None = None,
+                       processing_fee: float = 0, tax_rate: float | None = None, number: str = "", notes: str = "") -> dict:
+        """Make Pigeon's invoice (PDF, Pigeon's own layout) and open its preview for the person. items: [{"description",
+        "quantity" (default 1), "rate"}], e.g. [{"description": "Pigeon 6 Week Pilot", "quantity": 1, "rate": 3000}].
+        Billed to: client_company (the legal name, as they write it), client_phone, client_address. date / due_date:
+        YYYY-MM-DD (default today, and due after our payment days). No tax line unless our tax rate or tax_rate says so.
+        Numbers run in order by themselves; pass number only to match an existing one. Ask for what you don't know;
+        anything still missing comes back in `missing`."""
+        return b.invoice_create(client=client, items=items, client_company=client_company, client_phone=client_phone,
+                                client_address=client_address, client_email=client_email, client_gstin=client_gstin, date=date,
+                                due_date=due_date, due_days=due_days, processing_fee=processing_fee, tax_rate=tax_rate, number=number,
+                                notes=notes)
 
     @tool
-    def agreement_create(client: str, services: list[str], fee: str, client_company: str = "", client_address: str = "",
-                         client_signatory: str = "", client_title: str = "", start_date: str = "", term_months: int | None = None,
-                         payment_terms: str = "", notice_days: int = 30, extra_terms: str = "") -> dict:
-        """Make a PDF services agreement with a client and open its preview for the person. services: what we'll do, one item
-        each; fee: e.g. "INR 40,000 per month"; start_date YYYY-MM-DD; term_months: how long. Ask for anything you don't know;
-        whatever's still missing comes back in `missing`."""
-        return b.agreement_create(client=client, services=services, fee=fee, client_company=client_company, client_address=client_address,
-                                  client_signatory=client_signatory, client_title=client_title, start_date=start_date,
-                                  term_months=term_months, payment_terms=payment_terms, notice_days=notice_days, extra_terms=extra_terms)
+    def agreement_create(client: str, start_date: str, n_dms: int, n_comments: int, n_posts: int, fee: str, n_weeks: int = 4,
+                         client_company: str = "") -> dict:
+        """Make Pigeon's Reddit marketing services agreement for a client (PDF, Pigeon's own wording and layout) and open its
+        preview for the person. Its 7 fields: the client's name on the title (client_company if it differs from client),
+        start_date (YYYY-MM-DD), n_weeks (4 or 6 only), n_dms, n_comments, n_posts (numbers over the whole engagement) and
+        fee (e.g. "INR 40,000" or a plain amount). All are needed: ask for any you don't have; it won't be made half-filled."""
+        return b.agreement_create(client=client, start_date=start_date, n_weeks=n_weeks, n_dms=n_dms, n_comments=n_comments,
+                                  n_posts=n_posts, fee=fee, client_company=client_company)
 
     @tool
     def documents(client: str | None = None, kind: str | None = None) -> dict:
