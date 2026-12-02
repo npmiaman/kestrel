@@ -106,4 +106,13 @@ function sheetPreview(url) {
   return m ? { id: m[1], preview: `https://docs.google.com/spreadsheets/d/${m[1]}/preview`, edit: `https://docs.google.com/spreadsheets/d/${m[1]}/edit` } : null;
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview };
+// tracker_open's result ({client, sheet_url, ...} as text) -> what to open, or null if it isn't one.
+function trackerToOpen(content) {
+  for (const c of content || []) {
+    if (c.t !== 'text') continue;
+    try { const r = JSON.parse(c.v); if (r && r.client && sheetPreview(r.sheet_url)) return { client: String(r.client), sheet_url: r.sheet_url }; } catch { /* not JSON */ }
+  }
+  return null;
+}
+
+module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };

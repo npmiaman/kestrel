@@ -124,3 +124,10 @@ test("a client's tracker sheet opens as Google's read-only preview, and only rea
     'http://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc', 'https://docs.google.com/document/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc'])
     assert.equal(lib.sheetPreview(bad), null, String(bad));
 });
+
+test("tracker_open's result says which sheet to open; anything else opens nothing", () => {
+  const url = 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit';
+  assert.deepEqual(lib.trackerToOpen([{ t: 'text', v: JSON.stringify({ client: 'Ishit', sheet_url: url, note: 'x' }) }]), { client: 'Ishit', sheet_url: url });
+  for (const bad of [[], null, [{ t: 'text', v: 'not json' }], [{ t: 'text', v: JSON.stringify({ client: 'Ishit', sheet_url: 'https://evil.example/x' }) }]])
+    assert.equal(lib.trackerToOpen(bad), null);
+});

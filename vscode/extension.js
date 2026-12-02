@@ -212,12 +212,19 @@ class Chat {
     } else if (ev.type === 'assistant') {
       for (const b of ev.message?.content || []) {
         if (b.type === 'text') this.emit({ type: 'text', text: b.text });
-        else if (b.type === 'tool_use') this.emit({ type: 'tool', id: b.id, name: b.name, input: b.input });
+        else if (b.type === 'tool_use') { (this.toolNames = this.toolNames || new Map()).set(b.id, b.name); this.emit({ type: 'tool', id: b.id, name: b.name, input: b.input }); }
         else if (b.type === 'thinking') this.emit({ type: 'thought', text: b.thinking || '', ms: this.thinkT0 ? Date.now() - this.thinkT0 : 0 });
       }
     } else if (ev.type === 'user') {
       for (const b of ev.message?.content || []) {
-        if (b.type === 'tool_result') this.emit({ type: 'toolResult', id: b.tool_use_id, error: !!b.is_error, content: normalize(b.content) });
+        if (b.type !== 'tool_result') continue;
+        const content = normalize(b.content);
+        this.emit({ type: 'toolResult', id: b.tool_use_id, error: !!b.is_error, content });
+        // tracker_open: Claude asked to show a client's tracker sheet, so open it in its own tab (Claude itself can't read it)
+        if (!b.is_error && this.toolNames?.get(b.tool_use_id) === 'mcp__kestrel__tracker_open') {
+          const s = lib.trackerToOpen(content);
+          if (s) this.hub.openSheet(s.client, s.sheet_url);
+        }
       }
     } else if (ev.type === 'result') {
       this.emit({ type: 'result', cost: ev.total_cost_usd, ms: ev.duration_ms, tokens: this.tok.done, thinking: this.tok.doneThink, error: ev.is_error ? (ev.result || 'error') : null });

@@ -301,3 +301,15 @@ def test_claude_reads_a_clients_tracker_log_and_saves_its_sheet_link(tmp_path):
     scoped = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path, client=1)
     with pytest.raises(RuntimeError, match="only for one client"):
         scoped.tracker_log("Beta")
+
+
+def test_tracker_open_hands_the_panel_the_sheet_and_says_when_there_is_none(tmp_path):
+    def h(r: httpx.Request):
+        if r.url.path == "/v1/clients":
+            return httpx.Response(200, json=[dict(CLIENTS[0], sheet_url="https://docs.google.com/spreadsheets/d/a"), CLIENTS[1]])
+        return httpx.Response(200, json=PROFILES)
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path)
+    out = b.tracker_open("Acme")
+    assert out["client"] == "Acme" and out["sheet_url"].endswith("/a")
+    with pytest.raises(RuntimeError, match="Beta Co has no tracker sheet yet"):
+        b.tracker_open("Beta")
