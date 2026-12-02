@@ -403,3 +403,14 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .qt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qf{display:inline-flex;align-items:center;gap:3px;opacity:.6;font-size:11px}
 .qx{opacity:.6}.qx:hover{opacity:1}
+
+/* Home: recent chats */
+.dchats{padding:4px}
+.crow{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.crow:hover{background:color-mix(in srgb,var(--vscode-foreground,#ccc) 7%,transparent)}
+.crow:focus-visible{outline:1px solid var(--vscode-focusBorder,#3794ff);outline-offset:-1px}
+.crow.cur{background:color-mix(in srgb,var(--vscode-foreground,#ccc) 5%,transparent)}
+.crow .cst{display:inline-flex;opacity:.7;flex-shrink:0}
+.crow .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .cc,.crow .cq{flex-shrink:0;font-size:11px}
+.crow .dside{flex-shrink:0}

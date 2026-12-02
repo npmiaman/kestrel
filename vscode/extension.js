@@ -600,7 +600,8 @@ class Hub {
   historyMsg(binding) {
     return { type: 'history', current: binding.chat?.id, items: this.store.list().map(m => ({
       id: m.id, title: m.title, updated: m.updated, running: !!this.chats.get(m.id)?.running,
-      open: !!this.chats.get(m.id)?.views.size,
+      open: !!this.chats.get(m.id)?.views.size, client: (m.client && m.client.name) || null,
+      queued: (this.chats.get(m.id)?.queue.items.length) || 0,
     })) };
   }
   historyChanged() {

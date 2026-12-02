@@ -319,7 +319,7 @@
     },
     title(m) { setTitle(m.title); },
     chatInfo(m) { setTitle(m.title); liveModel = ''; chatId = m.id; vscode.setState({ ...(vscode.getState() || {}), chatId: m.id }); document.getElementById('conn').hidden = true; closeHist(); },
-    history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); },
+    history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); if (!dash.hidden && dashData) renderDash(); },
     reset() { setWorking(false); turn = null; grp = null; openOpts = null; log.innerHTML = ''; cards = {}; cur = null; showEmpty(); },
     state(m) {
       running = m.running; renderGo(); if (running) mascot('working');
@@ -554,7 +554,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.18';
+  const UI_VERSION = '0.7.19';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -874,6 +874,16 @@
     h += todoAdding ? `<div class="tnew"><span class="tc ghost"></span><input id="todoNew" placeholder="What needs doing?" maxlength="200" aria-label="New to-do"><button class="db pri sm" data-act="todoSave">Add</button></div>`
       : `<button class="tadd" data-act="todoAdd">${gl('plus', 12)} Add a to-do</button>`;
     h += '</div>';
+    // Chats: the most recent ones, straight from history (kept in the app's chats database); click one to open it.
+    const SHOW_CHATS = 6, chats = histItems.slice(0, SHOW_CHATS);
+    h += `<div class="dh"><span>Chats</span>${histItems.length ? `<span class="dsub">${histItems.length} saved</span>` : ''}<span class="sp"></span>`
+      + `${histItems.length > SHOW_CHATS ? `<button class="dl" data-act="allChats">All chats</button>` : ''}<button class="dl" data-act="newChat">${gl('plus', 12)} New chat</button></div>`;
+    h += chats.length ? `<div class="dcard dchats">${chats.map(c => `<button class="crow${c.id === chatId ? ' cur' : ''}" data-act="openChat" data-chat="${esc(c.id)}" title="Open this chat">`
+        + `${c.running ? `<span class="cst spin">${gl('spark', 12)}</span>` : `<span class="cst">${gl('chat', 12)}</span>`}`
+        + `<span class="ct">${esc(c.title || 'Untitled')}</span>`
+        + `${c.client ? `<span class="dmut cc">${esc(c.client)}</span>` : ''}${c.queued ? `<span class="dmut cq">${c.queued} queued</span>` : ''}`
+        + `<span class="dside">${c.running ? 'working' : esc(ago(c.updated))}</span></button>`).join('')}</div>`
+      : `<div class="dquiet">${gl('chat', 12)} No chats yet. Start one and it shows up here.</div>`;
     h += '<div class="dh"><span>Right now</span></div>';
     const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
       .concat((recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`));
@@ -934,6 +944,9 @@
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
+    else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }
+    else if (act === 'allChats') { setView('agent'); openHist(); }
+    else if (act === 'newChat') { vscode.postMessage({ type: 'new' }); setView('agent'); input.focus(); }
     else if (act === 'sheet' && c) vscode.postMessage({ type: 'openSheet', name: c.name, url: c.sheet_url });
     else if (act === 'todoGroup') { const g = b.dataset.g; if (b.getAttribute('aria-expanded') === 'true') { todoOpen.delete(g); todoShut.add(g); } else { todoShut.delete(g); todoOpen.add(g); } renderDash(); }
     else if (act === 'todoAdd') { todoAdding = true; renderDash(); const i = document.getElementById('todoNew'); if (i) i.focus(); }
