@@ -67,7 +67,8 @@ def test_an_invoice_says_what_it_is_missing(home):
 def test_the_agreement_is_filled_in_never_a_form(home):
     g = d.make_agreement("Ishit", **AGREEMENT)
     p = Path(g["path"])
-    assert p.name == "Agreement_AGR-2026-001_Indic-Roots_2026-12-15.pdf"
+    assert p.name == "Pigeon x Indic Roots Agreement.pdf"  # simple, like the original's own name
+    assert Path(d.make_agreement("Ishit", **AGREEMENT)["path"]).name == "Pigeon x Indic Roots Agreement (2).pdf"
     t = text_of(p)
     for want in ("Pigeon × Indic Roots", "starting 15 December 2026", "weeks", "120", "DMs", "200", "comments", "posts", "INR 40,000",
                  "plus applicable taxes, billed in advance", "1. What we do", "17. The legal details",
@@ -146,6 +147,7 @@ def test_a_draft_agreement_is_remade_under_its_number_with_a_new_fee(home):
     assert h["number"] == g["number"] and h["data"]["fee"] == "USD 100" and "USD 100" in text_of(h["path"])
     assert h["currency"] == "USD" and g["currency"] == "INR"  # the record follows the fee
     assert [x["number"] for x in d.records().list("Ishit")] == [g["number"]]
+    assert Path(h["path"]).name == "Pigeon x Indic Roots Agreement.pdf"  # a remade draft keeps the simple name
     with pytest.raises(ValueError, match="already a document numbered"):
         d.make_agreement("Ishit", **AGREEMENT, number=g["number"])  # without replace, a number is never reused
 

@@ -198,6 +198,15 @@ def slug(s: str) -> str:
     return re.sub(r"[^\w.-]+", "_", s).strip("_")[:60] or "client"
 
 
+def agreement_name(folder: Path, party: str) -> str:
+    """Pigeon x Indic Roots Agreement.pdf: simple, like the original's own name; " (2)" if the client already has one."""
+    who = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|]+', " ", latin(party))).strip()[:60] or "Client"
+    name, n = f"Pigeon x {who} Agreement.pdf", 2
+    while (folder / name).exists():
+        name, n = f"Pigeon x {who} Agreement ({n}).pdf", n + 1
+    return name
+
+
 def file_name(kind: str, number: str, party: str, on: dt.date) -> str:
     """Invoice_36916_Indic-Roots-Pvt-Ltd_2026-12-02.pdf: type, number, client, date; no spaces, so it attaches cleanly."""
     who = re.sub(r"[^A-Za-z0-9]+", "-", latin(party)).strip("-")[:50] or "Client"
@@ -607,7 +616,7 @@ def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_
         _render_body(pdf, (TEMPLATES / "agreement.md").read_text())
         folder = home() / "documents" / slug(client or shown)
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / file_name("agreement", num, shown, start)
+        path = folder / agreement_name(folder, shown)
         pdf.output(str(path))
         data = {"client": client, "client_company": client_company, "client_name": shown, "start_date": start.isoformat(), "n_weeks": weeks,
                 "n_dms": counts["DMs"], "n_comments": counts["comments"], "n_posts": counts["posts"], "fee": fee_text}
