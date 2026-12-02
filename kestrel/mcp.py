@@ -182,6 +182,16 @@ class Backend:
                           "billing_details(updates), then make it again." if miss else "Nothing is missing."))
         return out
 
+    def client_add(self, name: str, notes: str = "") -> dict:
+        name = str(name or "").strip()
+        if not name:
+            raise RuntimeError("A client needs a name.")
+        if self.client is not None:
+            raise RuntimeError("This chat works for one client only; add new clients from an all-clients chat.")
+        c = self._api("POST", "/clients", {"name": name, "notes": notes})
+        return {"id": c["id"], "name": c["name"], "note": f"Added {c['name']} as a client. Their tracker sheet is on the to-do list; "
+                "invoices, agreements and the tracker all belong to them now."}
+
     def billing_details(self, updates: dict | None = None) -> dict:
         r = self._api("PUT", "/billing", updates) if updates else self._api("GET", "/billing")
         return {"details": r["details"], "missing": r["missing"], "fields": r["fields"],
@@ -778,7 +788,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for the clients of the person you're talking to (their agency; speak to them as \"you\", their business as \"we\"/\"our\", never \"the agency\"). Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: every invoice and agreement belongs to one of the clients in clients(): pass their exact name. If the person names someone who isn't a client yet, ask whether to add them (client_add) first; never make a document for a non-client. Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -903,6 +913,12 @@ def register(srv, backend: Backend) -> None:
         return b.tracker_log(client, days)
 
     @tool
+    def client_add(name: str, notes: str = "") -> dict:
+        """Add a new client (only when the person asks for it, or agrees when you ask). Everything for a client hangs off this:
+        their browsers, tracker sheet, invoices and agreements. Use the name they go by (e.g. the person or the brand)."""
+        return b.client_add(name, notes)
+
+    @tool
     def billing_details(updates: dict | None = None) -> dict:
         """Our details printed on every invoice (contact phone, email, address; beneficiary, bank, account number, IFSC,
         SWIFT/BIC, UPI; payment days, first invoice number). No arguments: read them and see
@@ -914,7 +930,8 @@ def register(srv, backend: Backend) -> None:
                        client_email: str = "", date: str = "", due_date: str = "", due_days: int | None = None,
                        processing_fee: float = 0, number: str = "", notes: str = "",
                        currency: str = "", replace: bool = False) -> dict:
-        """Make Pigeon's invoice (PDF, Pigeon's own layout) and open its preview for the person. items: [{"description",
+        """Make Pigeon's invoice (PDF, Pigeon's own layout) for one of your clients (client: their name exactly as in clients())
+        and open its preview for the person. items: [{"description",
         "quantity" (default 1), "rate"}], e.g. [{"description": "Pigeon 6 Week Pilot", "quantity": 1, "rate": 3000}].
         Billed to: client_company (the legal name, as they write it), client_phone, client_address. date / due_date:
         YYYY-MM-DD (default today, and due after our payment days). Pigeon doesn't charge GST or any tax: never add it, never
@@ -930,7 +947,8 @@ def register(srv, backend: Backend) -> None:
     @tool
     def agreement_create(client: str, start_date: str, n_dms: int, n_comments: int, n_posts: int, fee: str, n_weeks: int = 4,
                          client_company: str = "", number: str = "", replace: bool = False) -> dict:
-        """Make Pigeon's Reddit marketing services agreement for a client (PDF, Pigeon's own wording and layout) and open its
+        """Make Pigeon's Reddit marketing services agreement for one of your clients (client: their name exactly as in clients();
+        add them first if they aren't one) (PDF, Pigeon's own wording and layout) and open its
         preview for the person. Its 7 fields: the client's name on the title (client_company if it differs from client),
         start_date (YYYY-MM-DD), n_weeks (4 or 6 only), n_dms, n_comments, n_posts (numbers over the whole engagement) and
         fee (e.g. "INR 40,000", "USD 100", or a plain amount in INR). All are needed: ask for any you don't have; it won't be made

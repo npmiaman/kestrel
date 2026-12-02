@@ -64,6 +64,7 @@
     clients: ['briefcase', () => 'Listing clients', 'read'],
     todos: ['list', () => 'Checking the to-do list', 'read'],
     todo_done: ['check', i => `Ticking off to-do ${n(i.id)}`, 'write'],
+    client_add: ['briefcase', i => `Adding ${n(i.name)} as a client`, 'write'],
     billing_details: ['card', i => (i.updates ? 'Saving our billing details' : 'Checking our billing details'), 'write'],
     invoice_create: ['file', i => `Making an invoice for ${n(i.client)}`, 'write'],
     agreement_create: ['clipboard', i => `Making an agreement with ${n(i.client)}`, 'write'],

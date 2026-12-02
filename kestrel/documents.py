@@ -73,8 +73,11 @@ class Records:
             c.execute("PRAGMA journal_mode=WAL")
             c.execute(self.SCHEMA)
             c.execute("CREATE TABLE IF NOT EXISTS billing(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            if "pdf" not in {r[1] for r in c.execute("PRAGMA table_info(documents)")}:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(documents)")}
+            if "pdf" not in cols:
                 c.execute("ALTER TABLE documents ADD COLUMN pdf BLOB")  # the PDF itself, so the database holds everything
+            if "client_id" not in cols:
+                c.execute("ALTER TABLE documents ADD COLUMN client_id INTEGER")  # the Kestrel client it belongs to
             self._take_in(c)
 
     def _take_in(self, c) -> None:
@@ -136,8 +139,23 @@ class Records:
         d["missing"] = json.loads(d["missing"])
         return d
 
-    def list(self, client: str = "", kind: str = "") -> list[dict]:
+    def link(self, clients: list[dict]) -> int:
+        """Documents made before they belonged to a client (or for a name that later became one) get linked to the client whose
+        name they carry. Returns how many were linked."""
+        by_name = {str(c["name"]).strip().lower(): c["id"] for c in clients}
+        n = 0
+        with self.con() as c:
+            for r in c.execute("SELECT id, client FROM documents WHERE client_id IS NULL").fetchall():
+                cid = by_name.get(str(r["client"]).strip().lower())
+                if cid:
+                    c.execute("UPDATE documents SET client_id=? WHERE id=?", (cid, r["id"]))
+                    n += 1
+        return n
+
+    def list(self, client: str = "", kind: str = "", client_id: int | None = None) -> list[dict]:
         q, args = "SELECT * FROM documents WHERE status<>'deleted'", []
+        if client_id is not None:
+            q += " AND client_id=?"; args.append(int(client_id))
         if client:
             q += " AND lower(client)=lower(?)"; args.append(client)
         if kind:
@@ -343,8 +361,8 @@ def _clear_draft(c, num: str, kind: str, replace: bool) -> None:
         f.unlink(missing_ok=True)
 
 
-def _save(db, c, kind, num, client, on, path, amount_, cur, data, missing) -> dict:
-    did = db.add(c, kind=kind, number=num, client=client, date=on.isoformat(), amount=amount_, currency=cur, path=str(path),
+def _save(db, c, kind, num, client, on, path, amount_, cur, data, missing, client_id=None) -> dict:
+    did = db.add(c, kind=kind, number=num, client=client, client_id=client_id, date=on.isoformat(), amount=amount_, currency=cur, path=str(path),
                  data=json.dumps(data), missing=json.dumps(sorted(set(missing))), created=dt.datetime.now().timestamp(),
                  pdf=Path(path).read_bytes())
     return did
@@ -367,7 +385,7 @@ def _invoice_font(pdf):
 def make_invoice(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
                  client_email: str = "", date: str | None = None, due_date: str | None = None,
                  due_days: int | None = None, processing_fee: float = 0, number: str = "",
-                 notes: str = "", period: str = "", currency: str = "", replace: bool = False) -> dict:
+                 notes: str = "", period: str = "", currency: str = "", replace: bool = False, client_id: int | None = None) -> dict:
     """Make Pigeon's invoice PDF. items: [{description, quantity (default 1), rate}] (amount = quantity x rate). currency: this
     invoice's (e.g. "USD"), default ours. replace=True with a number remakes that invoice while it's still a draft (same
     number, the old file goes). Returns the record with `path` and `missing` (what the invoice needs and doesn't have)."""
@@ -492,7 +510,7 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
         data = {"client": client, "client_company": client_company, "client_phone": client_phone, "client_address": client_address,
                 "client_email": client_email, "items": lines, "date": on.isoformat(), "due": due.isoformat(),
                 "subtotal": sub, "processing_fee": fee, "total": total, "notes": notes, "period": period}
-        did = _save(db, c, "invoice", num, client, on, path, total, cur, data, missing)
+        did = _save(db, c, "invoice", num, client, on, path, total, cur, data, missing, client_id)
     return db.get(did)
 
 
@@ -617,7 +635,7 @@ def _render_body(pdf, md: str):
 
 def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_dms: int | str | None = None,
                    n_comments: int | str | None = None, n_posts: int | str | None = None, fee: str | float | None = None,
-                   client_company: str = "", number: str = "", replace: bool = False) -> dict:
+                   client_company: str = "", number: str = "", replace: bool = False, client_id: int | None = None) -> dict:
     """Make Pigeon's Reddit marketing services agreement for a client, from the template's 7 fields. client_company (if given)
     is the name after "Pigeon x"; fee: "INR 40,000" or a number (in our currency). Refused while any field is missing, so
     no agreement ever goes out looking like a blank form. replace=True with a number remakes that agreement while it's still a
@@ -702,5 +720,5 @@ def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_
         pdf.output(str(path))
         data = {"client": client, "client_company": client_company, "client_name": shown, "start_date": start.isoformat(), "n_weeks": weeks,
                 "n_dms": counts["DMs"], "n_comments": counts["comments"], "n_posts": counts["posts"], "fee": fee_text}
-        did = _save(db, c, "agreement", num, client or shown, start, path, None, cur, data, [])
+        did = _save(db, c, "agreement", num, client or shown, start, path, None, cur, data, [], client_id)
     return db.get(did)

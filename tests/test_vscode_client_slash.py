@@ -369,8 +369,8 @@ def test_a_long_waiting_list_stays_one_line_until_opened(panel):
 
 
 # ---- Home as a dashboard: sidebar sections, documents in a folder per client ----
-DOCS = [{"id": 2, "kind": "invoice", "number": "PGN-2026-002", "client": "Acme", "date": "2026-12-02", "amount": 56050, "currency": "INR", "status": "sent", "missing": []},
-        {"id": 1, "kind": "agreement", "number": "AGR-2026-001", "client": "Acme", "date": "2026-12-01", "amount": None, "currency": "INR", "status": "signed", "missing": []},
+DOCS = [{"id": 2, "kind": "invoice", "number": "PGN-2026-002", "client": "Acme", "client_id": 1, "date": "2026-12-02", "amount": 56050, "currency": "INR", "status": "sent", "missing": []},
+        {"id": 1, "kind": "agreement", "number": "AGR-2026-001", "client": "Acme Inc", "client_id": 1, "date": "2026-12-01", "amount": None, "currency": "INR", "status": "signed", "missing": []},
         {"id": 3, "kind": "invoice", "number": "PGN-2026-003", "client": "Northwind", "date": "2026-12-03", "amount": 100, "currency": "INR", "status": "draft", "missing": ["our GSTIN"]}]
 
 
@@ -391,9 +391,10 @@ def test_documents_are_folders_per_client_and_open_a_preview(panel):
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", dashboard_data())
     section(panel, "documents")
     panel.evaluate("items => window.postMessage({ type: 'documents', items }, '*')", DOCS)
-    panel.wait_for_selector(".dfold:has-text('Northwind')")
+    panel.wait_for_selector(".dfold:has-text('Not linked')")
     folders = panel.locator(".dfold")
-    assert [f.split("\n")[0] for f in folders.all_inner_texts()] == ["Acme", "Beta Co", "Northwind"]  # every client gets a folder
+    # a folder for every client, matched by id (the agreement says "Acme Inc" but it's Acme's); Northwind isn't a client
+    assert [f.split("\n")[0] for f in folders.all_inner_texts()] == ["Acme", "Beta Co", "Not linked to a client"]
     assert "1 invoice · 1 agreement" in folders.nth(0).inner_text() and "Empty" in folders.nth(1).inner_text()
     folders.nth(0).click()
     assert "Documents\nAcme" in panel.inner_text(".dcrumb").replace("  ", "")

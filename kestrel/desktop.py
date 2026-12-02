@@ -648,7 +648,8 @@ def make_app() -> FastAPI:
     def recent_documents() -> list:
         try:
             from . import documents
-            return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status")} | {"missing": len(d["missing"])}
+            link_documents()
+            return [{k: d[k] for k in ("id", "kind", "number", "client", "client_id", "date", "amount", "currency", "status")} | {"missing": len(d["missing"])}
                     for d in documents.records().list()[:6]]
         except Exception:  # documents never break the Home view
             return []
@@ -710,11 +711,33 @@ def make_app() -> FastAPI:
         from . import documents
         documents.records().ensure_file(d["id"])  # a lost PDF file comes back from the database
         pages = [str(p) for p in documents.preview(d["path"])] if Path(d["path"]).exists() else []
-        return {"id": d["id"], "kind": d["kind"], "number": d["number"], "client": d["client"], "date": d["date"], "amount": d["amount"],
+        return {"id": d["id"], "kind": d["kind"], "number": d["number"], "client": d["client"], "client_id": d.get("client_id"), "date": d["date"], "amount": d["amount"],
                 "currency": d["currency"], "status": d["status"], "pdf": d["path"], "file_name": Path(d["path"]).name,
                 "preview": pages, "missing": d["missing"], "data": d["data"]}
 
+    def doc_client(body: dict) -> dict:
+        """Every document belongs to one of your Kestrel clients: by client_id, or by the client's name. Anyone else is refused."""
+        c = client()
+        cs = c.clients(team(c))
+        want_id, want = body.get("client_id"), str(body.get("client") or "").strip()
+        hit = [x for x in cs if want_id is not None and str(x["id"]) == str(want_id)] or \
+            [x for x in cs if want and x["name"].strip().lower() == want.lower()]
+        if not hit:
+            names = ", ".join(x["name"] for x in cs) or "none yet"
+            raise BadInput(f"{want or want_id or 'That'} isn't one of your clients yet, and every document belongs to a client. "
+                           f"Add them first (Home, Clients, New client), then make it. Your clients: {names}.")
+        return dict(body, client=hit[0]["name"], client_id=hit[0]["id"])
+
+    def link_documents() -> None:
+        try:
+            from . import documents
+            c = client()
+            documents.records().link(c.clients(team(c)))
+        except Exception:  # signed out or the server is down: try again next time
+            pass
+
     def doc_call(fn, body: dict):
+        body = doc_client(body)
         try:
             return doc_out(fn(**body))
         except (TypeError, ValueError) as e:
@@ -746,10 +769,11 @@ def make_app() -> FastAPI:
         return doc_call(documents.make_agreement, body)
 
     @app.get("/v1/documents")
-    def v1_documents(client: str = "", kind: str = "", limit: int = 50):
+    def v1_documents(client: str = "", kind: str = "", limit: int = 50, client_id: int = 0):
         from . import documents
-        return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status", "path", "missing")}
-                for d in documents.records().list(client, kind)[:max(1, min(limit, 500))]]
+        link_documents()
+        return [{k: d[k] for k in ("id", "kind", "number", "client", "client_id", "date", "amount", "currency", "status", "path", "missing")}
+                for d in documents.records().list(client, kind, client_id or None)[:max(1, min(limit, 500))]]
 
     @app.get("/v1/documents/trash")
     def v1_trash():

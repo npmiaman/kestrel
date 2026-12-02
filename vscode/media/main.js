@@ -558,7 +558,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.26';
+  const UI_VERSION = '0.7.27';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -906,6 +906,8 @@
     { id: 'backups', label: 'Backups', icon: 'safe' },
   ];
   const TRASH = ':trash'; // the Trash "folder" (a marker no client name starts with)
+  const NOCLIENT = ':noclient'; // documents not tied to a client (only ever from before they had to be)
+  const folderLabel = n => n === NOCLIENT ? 'Not linked to a client' : n;
   let section = (vscode.getState() || {}).section || 'overview', allDocs = null, docFolder = null, docKind = 'all', chatQ = '';
   function goSection(sec) {
     section = SECTIONS.some(x => x.id === sec) ? sec : 'overview';
@@ -926,8 +928,11 @@
   // Documents: a folder per client (every client has one, even before its first document); inside, invoices and agreements.
   function docsSection(d) {
     const docs = allDocs || d.documents || [];
-    const names = [...new Set(d.clients.map(c => c.name).concat(docs.map(x => x.client)))].sort((a, b) => a.localeCompare(b));
-    const byClient = n => docs.filter(x => x.client.toLowerCase() === n.toLowerCase());
+    // a folder per client: the documents tied to that client (by id, so a renamed client keeps its documents)
+    const ids = Object.fromEntries(d.clients.map(c => [c.name, c.id]));
+    const unlinked = docs.filter(x => !x.client_id || !d.clients.some(c => c.id === x.client_id));
+    const names = d.clients.map(c => c.name).concat(unlinked.length ? [NOCLIENT] : []).sort((a, b) => a === NOCLIENT ? 1 : b === NOCLIENT ? -1 : a.localeCompare(b));
+    const byClient = n => n === NOCLIENT ? unlinked : docs.filter(x => x.client_id === ids[n]);
     if (docFolder === TRASH) { // deleted documents still kept as a copy: restore, or delete for good
       let h = `<div class="dcrumb"><button class="dl" data-act="docFolder" data-folder="">${gl('folder', 12)} Documents</button><span>${gl('chev', 10)}</span><b>Trash</b><span class="sp"></span>`
         + `${trashDocs.length ? `<button class="dl warnl" data-act="trash" data-op="empty" data-doc="0">${gl('trash', 12)} Empty trash</button>` : ''}</div>`;
@@ -943,15 +948,16 @@
     if (docFolder && names.some(n => n === docFolder)) {
       const mine = byClient(docFolder), shown = mine.filter(x => docKind === 'all' || x.kind === docKind);
       const tab = (k, label, n) => `<button class="dtab${docKind === k ? ' on' : ''}" data-act="docKind" data-kind="${k}">${esc(label)} <i>${n}</i></button>`;
-      let h = `<div class="dcrumb"><button class="dl" data-act="docFolder" data-folder="">${gl('folder', 12)} Documents</button><span>${gl('chev', 10)}</span><b>${esc(docFolder)}</b><span class="sp"></span>`
+      let h = `<div class="dcrumb"><button class="dl" data-act="docFolder" data-folder="">${gl('folder', 12)} Documents</button><span>${gl('chev', 10)}</span><b>${esc(folderLabel(docFolder))}</b><span class="sp"></span>`
         + `${mine.length ? `<button class="dl" data-act="revealDocs" data-doc="${mine[0].id}">${gl('ext', 12)} Show in Finder</button>` : ''}</div>`;
       h += `<div class="dtabs">${tab('all', 'All', mine.length)}${tab('invoice', 'Invoices', mine.filter(x => x.kind === 'invoice').length)}${tab('agreement', 'Agreements', mine.filter(x => x.kind === 'agreement').length)}`
-        + `<span class="sp"></span><button class="db sm" data-act="newDoc" data-kind="invoice" data-client="${esc(docFolder)}">${gl('plus', 10)} Invoice</button>`
-        + `<button class="db sm" data-act="newDoc" data-kind="agreement" data-client="${esc(docFolder)}">${gl('plus', 10)} Agreement</button></div>`;
+        + (docFolder === NOCLIENT ? '</div><div class="dquiet">These were made before every document had to belong to a client. Add the client and they move into their folder.</div>'
+          : `<span class="sp"></span><button class="db sm" data-act="newDoc" data-kind="invoice" data-client="${esc(docFolder)}">${gl('plus', 10)} Invoice</button>`
+          + `<button class="db sm" data-act="newDoc" data-kind="agreement" data-client="${esc(docFolder)}">${gl('plus', 10)} Agreement</button></div>`);
       const unpaid = mine.filter(x => x.kind === 'invoice' && (x.status === 'sent' || x.status === 'draft'));
       if (unpaid.length) h += `<div class="dquiet">${gl('file', 12)} ${unpaid.length} unpaid invoice${unpaid.length === 1 ? '' : 's'} · ${esc(fmtAmt(unpaid.reduce((a, x) => a + (x.amount || 0), 0), unpaid[0].currency))}</div>`;
       h += shown.length ? `<div class="dcard dchats">${shown.map(docRow).join('')}</div>`
-        : `<div class="dquiet">${gl('file', 12)} No ${docKind === 'all' ? 'documents' : docKind + 's'} for ${esc(docFolder)} yet.</div>`;
+        : `<div class="dquiet">${gl('file', 12)} No ${docKind === 'all' ? 'documents' : docKind + 's'} for ${esc(folderLabel(docFolder))} yet.</div>`;
       return h;
     }
     let h = `<div class="dh"><span>Documents</span><span class="dsub">a folder for each client</span><span class="sp"></span><button class="dl" data-act="newDoc" data-kind="invoice">${gl('plus', 12)} New</button></div>`;
@@ -959,7 +965,7 @@
     h += '<div class="dfolders">' + names.map(n => {
       const mine = byClient(n), inv = mine.filter(x => x.kind === 'invoice').length, agr = mine.length - inv;
       const last = mine.map(x => x.date).sort().pop();
-      return `<button class="dfold" data-act="docFolder" data-folder="${esc(n)}" title="Open ${esc(n)}'s folder">${gl('folder', 18)}<b>${esc(n)}</b>`
+      return `<button class="dfold${n === NOCLIENT ? ' dtrash' : ''}" data-act="docFolder" data-folder="${esc(n)}" title="Open ${esc(folderLabel(n))}">${gl('folder', 18)}<b>${esc(folderLabel(n))}</b>`
         + `<span>${mine.length ? [inv ? `${inv} invoice${inv === 1 ? '' : 's'}` : '', agr ? `${agr} agreement${agr === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') : 'Empty'}</span>`
         + `${last ? `<span class="dmut">Last: ${esc(last)}</span>` : ''}</button>`;
     }).join('') + (trashDocs.length ? `<button class="dfold dtrash" data-act="docFolder" data-folder="${TRASH}" title="Deleted documents">${gl('trash', 18)}<b>Trash</b>`

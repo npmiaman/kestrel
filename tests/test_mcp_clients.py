@@ -328,3 +328,19 @@ def test_claude_makes_a_document_and_hears_what_is_missing(tmp_path):
     assert seen[-1] == ("POST", "/v1/documents/invoice", {"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}]})  # blanks left out
     assert out["pdf"].endswith(".pdf") and out["preview"] == ["/x/p1.png"] and "our IFSC" in out["note"] and "billing_details" in out["note"]
     assert b.document_open(3)["file_name"] == doc["file_name"] and seen[-1][:2] == ("GET", "/v1/documents/3")
+
+
+def test_claude_can_add_a_client_when_asked(tmp_path):
+    seen = []
+
+    def h(r: httpx.Request):
+        seen.append((r.method, r.url.path, json.loads(r.content) if r.content else None))
+        return httpx.Response(200, json={"id": 7, "name": "Chitra", "notes": ""})
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path)
+    out = b.client_add(" Chitra ")
+    assert seen == [("POST", "/v1/clients", {"name": "Chitra", "notes": ""})] and out["id"] == 7 and "tracker sheet" in out["note"]
+    with pytest.raises(RuntimeError, match="needs a name"):
+        b.client_add("  ")
+    locked = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path, client=1)
+    with pytest.raises(RuntimeError, match="one client only"):
+        locked.client_add("Someone")

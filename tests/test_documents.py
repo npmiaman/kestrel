@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import kestrel.client as lc
 from kestrel import documents as d
+from tests.test_clients import app  # noqa: F401  (a signed-in Kestrel app, as a fixture)
 
 US = {"phone": "+91 70000 00000", "email": "hello@example.com", "address": "Sample Road, Mumbai 400077", "bank_account_name": "SAMPLE NAME",
       "bank_name": "Sample Bank", "bank_account_number": "000123456789", "bank_ifsc": "SMPL0000001", "bank_swift": "SMPLINBB"}
@@ -111,22 +112,40 @@ def test_billing_rejects_unknown_fields(home):
     assert d.set_billing({"upi": "x@upi"})["upi"] == "x@upi" and d.billing()["name"] == "Pigeon"
 
 
-def test_the_app_makes_lists_and_previews_documents(home):
-    from kestrel.desktop import api_key, make_app
-    app = TestClient(make_app(), base_url="http://127.0.0.1")
+def test_the_app_makes_lists_and_previews_documents(app):
+    from kestrel.desktop import api_key
     h = {"X-API-Key": api_key()}
+    app.post("/api/clients", json={"name": "Ishit"})
     assert "bank_account_number" in app.get("/v1/billing", headers=h).json()["missing"]
     assert app.put("/v1/billing", json=US, headers=h).json()["missing"] == ["upi"]
-    r = app.post("/v1/documents/invoice", json={"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}], "client_company": "Ishit Co"}, headers=h)
+    r = app.post("/v1/documents/invoice", json={"client": "ishit", "items": [{"description": "Pilot", "rate": 40000}], "client_company": "Ishit Co"}, headers=h)
     assert r.status_code == 200, r.text
     doc = r.json()
     assert doc["file_name"].startswith("Invoice_36916_") and doc["preview"] and Path(doc["preview"][0]).exists()
+    assert doc["client"] == "Ishit" and doc["client_id"]  # tied to the client, under its own spelling
     assert app.post("/v1/documents/invoice", json={"client": "Ishit", "items": []}, headers=h).status_code == 400
     assert app.post("/v1/documents/agreement", json={"client": "Ishit", **AGREEMENT}, headers=h).status_code == 200
     assert app.post("/v1/documents/agreement", json={"client": "Ishit"}, headers=h).status_code == 400
     assert [x["kind"] for x in app.get("/v1/documents", headers=h).json()] == ["agreement", "invoice"]
     assert app.patch(f"/v1/documents/{doc['id']}", json={"status": "sent"}, headers=h).json()["status"] == "sent"
     assert app.get("/v1/documents/999", headers=h).status_code == 404
+
+
+def test_every_document_belongs_to_a_client_and_old_ones_link_up_when_the_client_is_added(app):
+    from kestrel.desktop import api_key
+    h = {"X-API-Key": api_key()}
+    r = app.post("/v1/documents/invoice", json={"client": "Chitra", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h)
+    assert r.status_code == 400 and "isn't one of your clients yet" in r.json()["detail"]
+    assert app.post("/v1/documents/agreement", json={"client": "Chitra", **AGREEMENT}, headers=h).status_code == 400
+    old = d.make_invoice("Chitra", [{"description": "Pilot", "rate": 3000}])  # made before documents needed a client
+    assert app.get("/v1/documents", headers=h).json()[0]["client_id"] is None
+    cid = app.post("/api/clients", json={"name": "Chitra"}).json()["id"]
+    assert app.get("/v1/documents", headers=h).json()[0]["client_id"] == cid  # linked by name once she's a client
+    assert [x["number"] for x in app.get(f"/v1/documents?client_id={cid}", headers=h).json()] == [old["number"]]
+    app.patch(f"/api/clients/{cid}", json={"name": "Chitra S"})  # renamed: still hers, by id
+    assert [x["number"] for x in app.get(f"/v1/documents?client_id={cid}", headers=h).json()] == [old["number"]]
+    by_id = app.post("/v1/documents/invoice", json={"client_id": cid, "items": [{"description": "x", "rate": 1}]}, headers=h).json()
+    assert by_id["client"] == "Chitra S" and by_id["client_id"] == cid
 
 
 def test_an_invoice_can_be_in_another_currency_and_a_draft_remade_under_its_number(home):
@@ -171,10 +190,10 @@ def test_deleting_a_document_hides_it_keeps_the_pdf_in_trash_and_never_reuses_it
         d.records().delete(a["id"])
 
 
-def test_the_app_deletes_a_document(home):
-    from kestrel.desktop import api_key, make_app
-    app = TestClient(make_app(), base_url="http://127.0.0.1")
+def test_the_app_deletes_a_document(app):
+    from kestrel.desktop import api_key
     h = {"X-API-Key": api_key()}
+    app.post("/api/clients", json={"name": "Chitra"})
     doc = app.post("/v1/documents/invoice", json={"client": "Chitra", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h).json()
     r = app.delete(f"/v1/documents/{doc['id']}", headers=h)
     assert r.status_code == 200 and r.json()["number"] == doc["number"]
@@ -205,10 +224,10 @@ def test_the_trash_restores_or_deletes_for_good(home):
     assert d.make_invoice("Chitra", [{"description": "x", "rate": 1}])["number"] == str(int(c["number"]) + 1)  # still never reused
 
 
-def test_the_app_lists_restores_erases_and_empties_the_trash(home):
-    from kestrel.desktop import api_key, make_app
-    app = TestClient(make_app(), base_url="http://127.0.0.1")
+def test_the_app_lists_restores_erases_and_empties_the_trash(app):
+    from kestrel.desktop import api_key
     h = {"X-API-Key": api_key()}
+    app.post("/api/clients", json={"name": "Chitra"})
     mk = lambda: app.post("/v1/documents/invoice", json={"client": "Chitra", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h).json()
     x, y, z = mk(), mk(), mk()
     for doc in (x, y, z):
