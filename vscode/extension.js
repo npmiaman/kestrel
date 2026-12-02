@@ -298,6 +298,7 @@ class Binding {
     }
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
+    else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
     else if (m.type === 'todo') { // the Home view's to-do list: add an item, or tick one off / back on (a person ticking it says "done by hand")
       const f = this.hub.fleet;
       const call = m.op === 'add' ? f.request('POST', '/v1/todos', { title: String(m.title || '').slice(0, 200) })
@@ -566,6 +567,20 @@ class Hub {
     this.autoRunning = false;
     return true;
   }
+  // A client's tracker sheet in its own tab: the real Google Sheet, read-only, with a button to open it in Google Sheets to edit.
+  openSheet(name, url) {
+    const s = lib.sheetPreview(url);
+    if (!s) { vscode.window.showWarningMessage(`${name || 'This client'} has no tracker sheet yet.`); return; }
+    this.sheets = this.sheets || new Map();
+    const old = this.sheets.get(s.id);
+    if (old) { old.reveal(); return; }
+    const panel = vscode.window.createWebviewPanel('kestrel.sheet', `${name} tracker`, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+    panel.iconPath = { light: vscode.Uri.joinPath(this.context.extensionUri, 'media', 'kestrel-light.svg'), dark: vscode.Uri.joinPath(this.context.extensionUri, 'media', 'kestrel-dark.svg') };
+    panel.webview.html = sheetHtml(name, s, crypto.randomBytes(16).toString('hex'));
+    panel.webview.onDidReceiveMessage(m => { if (m.type === 'openSheetExternal') vscode.env.openExternal(vscode.Uri.parse(s.edit)); });
+    panel.onDidDispose(() => this.sheets.delete(s.id));
+    this.sheets.set(s.id, panel);
+  }
   openPanel(chat, opts = {}) {
     // New sessions open as another tab next to the existing Kestrel tabs; only the first one opens beside the editor.
     const anchor = this.lastPanel || [...this.bindings].map(b => b.panel).filter(Boolean).pop();
@@ -578,6 +593,25 @@ class Hub {
     for (const b of this.bindings) if (b.panel && b.panel === this.lastPanel) return b;
     return [...this.bindings].pop();
   }
+}
+
+function sheetHtml(name, s, nonce) {
+  const e = x => String(x).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://docs.google.com; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground);font:13px var(--vscode-font-family)}
+.bar{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--vscode-panel-border)}
+.bar b{font-weight:600}.bar span{opacity:.65}.sp{flex:1}
+button{display:inline-flex;align-items:center;gap:6px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:4px 10px;font:inherit;cursor:pointer}
+button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+iframe{display:block;border:0;width:100%;height:calc(100% - 37px);background:#fff}</style></head><body>
+<div class="bar"><b>${e(name)} tracker</b><span>Read-only preview</span><div class="sp"></div>
+<button id="reload"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5"/></svg>Refresh</button>
+<button id="open"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/></svg>Open in Google Sheets</button></div>
+<iframe id="f" src="${e(s.preview)}" title="${e(name)} tracker"></iframe>
+<script nonce="${nonce}">const vs=acquireVsCodeApi();
+document.getElementById('open').onclick=()=>vs.postMessage({type:'openSheetExternal'});
+document.getElementById('reload').onclick=()=>{const f=document.getElementById('f');f.src=f.src;};</script></body></html>`;
 }
 
 function normalize(c) {
@@ -598,6 +632,15 @@ function watchForUpdates(context) {
     let found = '';
     try { for (const f of fs.readdirSync(dir)) { const m = f.match(/^kestrel\.kestrel-vscode-(\d+\.\d+\.\d+)$/); if (m && newer(m[1]) && fs.existsSync(path.join(dir, f, 'package.json'))) found = m[1]; } } catch { return; }
     if (!found) return;
+    // Reload by itself once nothing is mid-task (a reload would cut off a working chat), at most once per version, so a version
+    // VS Code won't load can't loop the window; otherwise, or with kestrel.autoReload off, ask.
+    const auto = cfg().get('autoReload') !== false && context.globalState.get('kestrel.autoReloadedFor') !== found;
+    if (auto) {
+      if (hub && [...hub.chats.values()].some(c => c.running)) return; // try again in 5 seconds
+      shown = true;
+      context.globalState.update('kestrel.autoReloadedFor', found).then(() => vscode.commands.executeCommand('workbench.action.reloadWindow'));
+      return;
+    }
     shown = true;
     vscode.window.showInformationMessage(`Kestrel ${found} is installed. Reload the window to use it.`, 'Reload').then(c => { if (c === 'Reload') vscode.commands.executeCommand('workbench.action.reloadWindow'); else shown = false; });
   };

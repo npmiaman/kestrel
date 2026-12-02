@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .compat import default_dir, env, server_db_file
+from . import tracker
 from .logging_sop import DEFAULT_LOGGING_CONFIG, logging_options, normalize_logging_config, should_log_action
 from .storage import Conflict, Database, open_blobs
 
@@ -82,6 +83,7 @@ class ClientIn(BaseModel):
 class ClientPatch(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=2000)
+    sheet_url: Optional[str] = Field(default=None, max_length=500)  # the client's Google Sheet tracker; "" clears it
 
 
 class ProfileIn(BaseModel):
@@ -571,7 +573,7 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
 
     # ------------------------------------------------------------ clients
     # Every member sees the team's clients (to file their own sessions under one); owners and admins create, rename and delete them.
-    CCOLS = "id, team_id, name, notes, created, setup_version"
+    CCOLS = "id, team_id, name, notes, created, setup_version, sheet_url"
 
     def client_row(con, cid: int, user: dict, *roles: str):
         c = con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone()
@@ -604,6 +606,10 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
             name_taken(con, tid, name)
             cid = con.insert("INSERT INTO clients(team_id,name,notes,created) VALUES(?,?,?,?)", (tid, name, body.notes, time.time()))
             audit(con, tid, user["id"], "client.created", None, name)
+            # every new client gets its Google Sheet tracker: Claude makes it on its next pass through the to-do list
+            pos = con.execute("SELECT COALESCE(MAX(position), 0) + 1 p FROM todos WHERE team_id=?", (tid,)).fetchone()["p"]
+            con.insert("INSERT INTO todos(team_id,client_id,title,how,every,position,created) VALUES(?,?,?,?,?,?,?)",
+                       (tid, cid, tracker.make_title(name), tracker.make_how(name), "once", pos, time.time()))
             return dict(con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone())
 
     @app.patch("/clients/{cid}")
@@ -618,6 +624,11 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
                 sets.append("name=?"); vals.append(body.name.strip())
             if body.notes is not None:
                 sets.append("notes=?"); vals.append(body.notes)
+            if body.sheet_url is not None:
+                url = body.sheet_url.strip()
+                if url and not url.startswith(tracker.SHEET_PREFIX):
+                    raise HTTPException(400, f"the tracker must be a Google Sheet link ({tracker.SHEET_PREFIX}...)")
+                sets.append("sheet_url=?"); vals.append(url)
             if sets:
                 con.execute(f"UPDATE clients SET {','.join(sets)} WHERE id=?", (*vals, cid))
                 audit(con, c["team_id"], user["id"], "client.edited", None, body.name.strip() if body.name else c["name"])

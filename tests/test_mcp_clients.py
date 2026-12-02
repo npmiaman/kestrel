@@ -274,3 +274,30 @@ def test_every_browser_claude_opens_is_a_real_window(tmp_path, monkeypatch):
     assert mcp_server._hidden() is False  # Claude's own reading of Reddit opens a window you can watch
     monkeypatch.setenv("KESTREL_HEADLESS", "1")
     assert mcp_server._hidden() is True  # servers and tests can still hide it
+
+
+# ---- each client's Google Sheet tracker ----
+def test_claude_reads_a_clients_tracker_log_and_saves_its_sheet_link(tmp_path):
+    seen = []
+    rows = [{"id": 1, "kind": "comment", "status": "done", "body": "hello", "account": "acme_writer"}]
+
+    def h(r: httpx.Request):
+        seen.append((r.method, r.url.path, dict(r.url.params), json.loads(r.content) if r.content else None))
+        if r.url.path == "/v1/clients":
+            return httpx.Response(200, json=[dict(CLIENTS[0], sheet_url="https://docs.google.com/spreadsheets/d/a"), CLIENTS[1]])
+        if r.url.path == "/v1/clients/1/log":
+            return httpx.Response(200, json=rows)
+        if r.url.path == "/v1/clients/2" and r.method == "PATCH":
+            return httpx.Response(200, json=dict(CLIENTS[1], **json.loads(r.content)))
+        return httpx.Response(200, json=PROFILES)
+    b = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path)
+    assert b.clients()[0]["sheet_url"].endswith("/a") and b.clients()[1]["sheet_url"] is None
+    out = b.tracker_log("acme", days=3)
+    assert out["rows"] == rows and out["client"] == "Acme" and out["sheet_url"].endswith("/a")
+    assert ("GET", "/v1/clients/1/log", {"days": "3.0"}, None) in seen
+    assert b.client_sheet("Beta", "https://docs.google.com/spreadsheets/d/b")["sheet_url"].endswith("/b")
+    with pytest.raises(RuntimeError, match="isn't a Google Sheet link"):
+        b.client_sheet("Beta", "https://example.com/x")
+    scoped = Backend(base="http://127.0.0.1:4510/v1", key="k", transport=httpx.MockTransport(h), home=tmp_path, client=1)
+    with pytest.raises(RuntimeError, match="only for one client"):
+        scoped.tracker_log("Beta")

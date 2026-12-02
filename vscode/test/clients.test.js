@@ -115,3 +115,12 @@ test('the to-do list runs once a day when VS Code is on, and only when something
   assert.equal(run(monLater), false, 'a reload later the same day does not run it again');
   assert.equal(run(tue), true, 'the next day it runs again');
 });
+
+test("a client's tracker sheet opens as Google's read-only preview, and only real Sheets links do", () => {
+  const s = lib.sheetPreview(' https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit?usp=drivesdk ');
+  assert.equal(s.preview, 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/preview');
+  assert.equal(s.edit, 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit');
+  for (const bad of ['', null, 'https://evil.example/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc',
+    'http://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc', 'https://docs.google.com/document/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc'])
+    assert.equal(lib.sheetPreview(bad), null, String(bad));
+});

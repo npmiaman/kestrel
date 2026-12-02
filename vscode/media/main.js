@@ -28,6 +28,7 @@
     warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.2"/>',
     ext: '<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>',
     chev: '<path d="M6 4l4 4-4 4"/>',
+    sheet: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6h11M2.5 9.5h11M6.5 6v7.5"/>',
     repeat: '<path d="M3 7a5 5 0 0 1 8.5-3.5L13 5M13 2.5V5h-2.5M13 9a5 5 0 0 1-8.5 3.5L3 11M3 13.5V11h2.5"/>',
   };
   const gl = (k, n = 13) => `<svg class="gl" viewBox="0 0 16 16" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[k]}</svg>`;
@@ -505,7 +506,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.9';
+  const UI_VERSION = '0.7.11';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -753,7 +754,8 @@
         ${open ? `<div class="dsess">${c.sessions.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b>${x.proxy_name ? ` <span class="dmut">${esc(x.proxy_name)}</span>` : ''}</span><span class="dside">${esc(txt)}</span></div>`; }).join('') || '<div class="drow mut"><span>No browsers yet.</span></div>'}</div>` : ''}
         <div class="dacts">${ready ? `<button class="db pri" data-act="run" data-cid="${c.id}">${gl('play', 11)} Start</button>` : ''}
           ${c.sessions.length ? `<button class="db" data-act="add" data-cid="${c.id}">${gl('plus', 11)} Add proxies</button>` : ''}
-          <button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button></div>
+          <button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button>
+          ${c.sheet_url ? `<button class="db" data-act="sheet" data-cid="${c.id}" title="See ${esc(c.name)}'s tracker sheet">${gl('sheet', 12)} Tracker</button>` : ''}</div>
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>No client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
@@ -842,6 +844,7 @@
     }
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
+    else if (act === 'sheet' && c) vscode.postMessage({ type: 'openSheet', name: c.name, url: c.sheet_url });
     else if (act === 'todoGroup') { const g = b.dataset.g; if (b.getAttribute('aria-expanded') === 'true') { todoOpen.delete(g); todoShut.add(g); } else { todoShut.delete(g); todoOpen.add(g); } renderDash(); }
     else if (act === 'todoAdd') { todoAdding = true; renderDash(); const i = document.getElementById('todoNew'); if (i) i.focus(); }
     else if (act === 'todoSave') { const i = document.getElementById('todoNew'); const title = i ? i.value.trim() : ''; if (title) { vscode.postMessage({ type: 'todo', op: 'add', title }); todoAdding = false; } }

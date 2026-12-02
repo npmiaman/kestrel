@@ -236,6 +236,7 @@ def test_the_vscode_panel_can_add_a_client_with_the_api_key(app):
     r = app.post("/v1/clients", json={"name": " Acme "}, headers=h)
     assert r.status_code == 200 and r.json()["name"] == "Acme"
     assert [c["name"] for c in app.get("/v1/clients", headers=h).json()] == ["Acme"]
+    assert app.get("/v1/dashboard", headers=h).json()["clients"][0]["sheet_url"] == ""
     assert app.post("/v1/clients", json={"name": "acme"}, headers=h).status_code == 409
     assert app.post("/v1/clients", json={"name": "x"}).status_code == 401  # no key, no client
 
@@ -296,3 +297,50 @@ def test_the_vscode_home_gets_everything_in_one_call(app):
     assert [s["name"] for s in d["unfiled"]] == ["loose"] and d["unfiled"][0]["proxy"] is False
     assert d["today"]["dm"] == 0 and set(d["limits"]) == {"dm", "comment", "post"} and d["max_open"] >= 1
     assert "password" not in str(d)  # the proxy's label, never its credentials
+
+
+# ---- each client's Google Sheet tracker ----
+@pytest.mark.usefixtures("backend")
+def test_a_new_client_gets_a_to_do_to_make_its_tracker_sheet(mk):
+    tid, owner, *_ = team_of_three(mk)
+    acme = owner.create_client(tid, "Acme")
+    [t] = [t for t in owner.todos(tid) if t["client_id"] == acme["id"]]
+    assert t["title"] == "Make Acme's tracker sheet" and t["every"] == "once" and t["client"] == "Acme"
+    assert "Acme × Pigeon – Reddit tracker" in t["how"] and "client_sheet('Acme'" in t["how"]
+
+
+@pytest.mark.usefixtures("backend")
+def test_a_clients_tracker_link_is_kept_and_must_be_a_google_sheet(mk):
+    tid, owner, _, member, _ = team_of_three(mk)
+    acme = owner.create_client(tid, "Acme")
+    assert acme["sheet_url"] == ""
+    url = "https://docs.google.com/spreadsheets/d/abc/edit"
+    assert owner.patch_client(acme["id"], sheet_url=f" {url} ")["sheet_url"] == url
+    assert member.clients(tid)[0]["sheet_url"] == url
+    with pytest.raises(KestrelError) as e:
+        owner.patch_client(acme["id"], sheet_url="https://evil.example/sheet")
+    assert e.value.status == 400
+    assert owner.patch_client(acme["id"], sheet_url="")["sheet_url"] == ""
+
+
+def test_the_tracker_log_has_only_that_clients_work_with_the_text_and_username(app):
+    from kestrel.client import Client
+    from kestrel.desktop import api_key
+    h = {"X-API-Key": api_key()}
+    acme = app.post("/api/clients", json={"name": "Acme"}).json()
+    beta = app.post("/api/clients", json={"name": "Beta"}).json()
+    a1 = app.post("/api/profiles", json={"name": "acme-1", "client_id": acme["id"], "proxy": "http://1.2.3.4:8080"}).json()["id"]
+    b1 = app.post("/api/profiles", json={"name": "beta-1", "client_id": beta["id"], "proxy": "http://5.6.7.8:8080"}).json()["id"]
+    c = Client(persist=True)
+    tid = c.me()["teams"][0]["id"]
+    c.kestrel_set_account(tid, a1, "acme_writer")
+    e = c.kestrel_claim(tid, kind="comment", target="https://reddit.com/r/x/comments/1/t/", profile_id=a1, subreddit="x",
+                        title="Best shampoo?", body=c.seal_text(tid, "Try the one with neem."), url="https://reddit.com/r/x/comments/1/t/c9/")
+    c.kestrel_finish(tid, e["id"], "done")
+    c.kestrel_claim(tid, kind="dm", target="someone", profile_id=b1, body=c.seal_text(tid, "hi"))
+    rows = app.get(f"/v1/clients/{acme['id']}/log", headers=h).json()
+    assert [(r["kind"], r["status"], r["account"], r["session"], r["body"]) for r in rows] == [
+        ("comment", "done", "acme_writer", "acme-1", "Try the one with neem.")]
+    assert rows[0]["url"].endswith("/c9/") and rows[0]["title"] == "Best shampoo?"
+    r = app.patch(f"/v1/clients/{acme['id']}", json={"sheet_url": "https://docs.google.com/spreadsheets/d/xyz"}, headers=h)
+    assert r.status_code == 200 and r.json()["sheet_url"].endswith("/xyz")

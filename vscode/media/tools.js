@@ -63,6 +63,8 @@
     clients: ['briefcase', () => 'Listing clients', 'read'],
     todos: ['list', () => 'Checking the to-do list', 'read'],
     todo_done: ['check', i => `Ticking off to-do ${n(i.id)}`, 'write'],
+    tracker_log: ['list', i => `Reading ${i.client ? `${n(i.client)}'s` : "this client's"} activity for the tracker`, 'read'],
+    client_sheet: ['check', i => `Saving ${i.client ? `${n(i.client)}'s` : "this client's"} tracker sheet`, 'write'],
     activity: ['pulse', i => `Live activity${i.client ? ` · ${n(i.client)}` : ''}`, 'read'],
     already_handled: ['check', i => `Checking ${count(i.targets, 'target')} against the team's work`, 'read'],
     client_run: ['play', i => `Agent ${n(i.mode || 'find')} on all of ${i.client ? n(i.client) : "this client"}'s sessions`, 'fleet'],

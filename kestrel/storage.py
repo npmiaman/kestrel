@@ -118,7 +118,7 @@ class Database:
             t = TYPES[self.dialect]
             for col, decl in (("notes", "TEXT NOT NULL DEFAULT ''"), ("created", f"{t['real']} NOT NULL DEFAULT 0"),
                               ("setup", "TEXT NOT NULL DEFAULT ''"), ("setup_version", f"{t['int']} NOT NULL DEFAULT 0"),
-                              ("setup_updated", f"{t['real']} NOT NULL DEFAULT 0")):
+                              ("setup_updated", f"{t['real']} NOT NULL DEFAULT 0"), ("sheet_url", "TEXT NOT NULL DEFAULT ''")):
                 if col not in self._columns(con, "clients"):
                     con.execute(f"ALTER TABLE clients ADD COLUMN {col} {decl}")
             # Older databases made kestrel_config before it had a logging column. Add it only when it's missing: on Postgres a

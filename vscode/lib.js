@@ -99,4 +99,11 @@ function todoLine(todos) {
     + `${waiting.length} waiting for a how-to. When asked to go through the list, call todos(), do the due ones exactly as their how-to says, and tick each off with todo_done.`;
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine };
+// A client's tracker is a Google Sheet shared as "anyone with the link can view". Its /preview page is the real sheet, read-only,
+// with its tabs along the bottom, and Google lets it sit in an iframe without a sign-in. Anything that isn't a Sheets link gives null.
+function sheetPreview(url) {
+  const m = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/.exec(String(url || '').trim());
+  return m ? { id: m[1], preview: `https://docs.google.com/spreadsheets/d/${m[1]}/preview`, edit: `https://docs.google.com/spreadsheets/d/${m[1]}/edit` } : null;
+}
+
+module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview };

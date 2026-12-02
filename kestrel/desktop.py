@@ -160,6 +160,7 @@ class ClientBulkIn(BaseModel):
 class ClientEdit(BaseModel):
     name: Optional[str] = None
     notes: Optional[str] = None
+    sheet_url: Optional[str] = None
 
 
 NEEDS_PROXY = "Every browser session for a client needs its own proxy, so the client's accounts never share your IP."
@@ -662,6 +663,7 @@ def make_app() -> FastAPI:
         for cl in c.clients(tid):
             mine = [session(p) for p in ps if p.get("client_id") == cl["id"]]
             clients.append({"id": cl["id"], "name": cl["name"], "notes": cl.get("notes") or "", "has_setup": bool(cl.get("setup_version")),
+                            "sheet_url": cl.get("sheet_url") or "",
                             "sessions": mine, "open": sum(s["open_here"] for s in mine), "working": sum(bool(s["doing"]) for s in mine),
                             "today": {k: sum(s["today"][k] for s in mine) for k in ("dms", "comments", "posts", "replies")}})
         lim, used = summary.get("limits") or {}, summary.get("last_24h") or {}
@@ -696,6 +698,28 @@ def make_app() -> FastAPI:
     def v1_new_client(body: ClientIn):  # the VS Code panel's "/client new <name>"
         c = client()
         return c.create_client(team(c), body.name.strip(), body.notes)
+
+    @app.patch("/v1/clients/{cid}")
+    def v1_edit_client(cid: int, body: ClientEdit):  # Claude saving a client's tracker sheet link
+        return client().patch_client(cid, **{k: v for k, v in body.model_dump().items() if v is not None})
+
+    @app.get("/v1/clients/{cid}/log")
+    def v1_client_log(cid: int, days: float = 8):
+        """Everything a client's sessions did (comments, posts, DMs) in the last `days`, oldest first, with the text opened and the
+        Reddit username that did it: what Claude copies into the client's tracker sheet."""
+        c = client()
+        tid = team(c)
+        mine = {p["id"]: p["name"] for p in c.profiles(tid) if p.get("client_id") == cid}
+        users = {a["profile_id"]: a["username"] for a in c.kestrel_accounts(tid)}
+        rows = []
+        for kind in ("comment", "post", "dm"):
+            for e in c.kestrel_events(tid, kind=kind, days=max(0.1, min(days, 90)), limit=1000):
+                if e.get("profile_id") in mine:
+                    rows.append({"id": e["id"], "kind": kind, "status": e["status"], "at": e["at"], "subreddit": e.get("subreddit") or "",
+                                 "title": e.get("title") or "", "target": e["target"], "url": e.get("url") or "",
+                                 "body": c.open_text(tid, e.get("body") or ""), "session": mine[e["profile_id"]],
+                                 "account": users.get(e["profile_id"]), "error": e.get("error") or ""})
+        return sorted(rows, key=lambda r: r["at"])
 
     @app.post("/api/profiles")
     def create(body: NewProfile):
