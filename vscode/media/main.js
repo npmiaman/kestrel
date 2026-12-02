@@ -4,6 +4,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
   const GL = {
+    upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
     folder: '<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>',
     snippet: '<path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/>',
@@ -77,7 +78,8 @@
         <button class="mode" id="send"><span class="mi"></span><span class="ml"></span></button>
         <button class="go" id="go" title="Send">${gl('up', 14)}</button></div></div>
     <div id="modeMenu" hidden></div>
-    <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>`;
+    <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>
+    <div id="dropzone" hidden><div class="dzin">${gl('upload', 22)}<b>Drop to attach</b><span>Images, PDFs, Word, Excel, PowerPoint, text, any file</span></div></div>`;
   const log = document.getElementById('log'), input = document.getElementById('in'), go = document.getElementById('go');
   let lastFailed = false, running = false, cur = null, working = null, cards = {}, hidden = {};
 
@@ -506,7 +508,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.12';
+  const UI_VERSION = '0.7.13';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -516,10 +518,51 @@
   const attIcon = k => gl(k === 'file' ? 'file' : k === 'folder' ? 'folder' : 'snippet');
   const atts = document.getElementById('atts');
   function renderAtts() { // attachments only: web browsing is the inline @browser: token in the text box
-    atts.innerHTML = attachments.map((a, i) => `<span class="att">${attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
+    atts.innerHTML = attachments.map((a, i) => `<span class="att${a.kind === 'file' && a.read === null ? ' warn' : ''}"${a.note ? ` title="${esc(a.note)}"` : ''}>${attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
     atts.hidden = !atts.innerHTML;
   }
   atts.onclick = e => { const r = e.target.closest('[data-rm]'); if (!r) return; attachments.splice(+r.dataset.rm, 1); renderAtts(); input.focus(); };
+  // Drag files in from Finder, the desktop or VS Code's Explorer, or paste a screenshot: they become attachments, like in Claude.
+  // (VS Code passes a drop onto an editor-area tab to the page only while Shift is held; the Kestrel sidebar needs no Shift.)
+  const dropzone = document.getElementById('dropzone');
+  let dragDepth = 0;
+  const URI_TYPES = ['application/vnd.code.uri-list', 'text/uri-list'];
+  const carriesFiles = dt => !!dt && [...(dt.types || [])].some(t => t === 'Files' || URI_TYPES.includes(t));
+  document.addEventListener('dragenter', e => { if (!carriesFiles(e.dataTransfer)) return; e.preventDefault(); dragDepth++; dropzone.hidden = false; });
+  document.addEventListener('dragover', e => { if (!carriesFiles(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  document.addEventListener('dragleave', e => { if (!carriesFiles(e.dataTransfer)) return; if (--dragDepth <= 0) { dragDepth = 0; dropzone.hidden = true; } });
+  document.addEventListener('drop', e => {
+    if (!carriesFiles(e.dataTransfer)) return;
+    e.preventDefault(); dragDepth = 0; dropzone.hidden = true;
+    if (!document.getElementById('dash').hidden) setView('agent');
+    const files = [...(e.dataTransfer.files || [])];
+    if (files.length) { uploadFiles(files); return; }
+    const uris = URI_TYPES.map(t => e.dataTransfer.getData(t)).find(Boolean) || '';
+    const list = uris.split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+    if (list.length) vscode.postMessage({ type: 'attachUris', uris: list });
+  });
+  input.addEventListener('paste', e => {
+    const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+    if (!files.length) return; // plain text pastes as usual
+    e.preventDefault(); uploadFiles(files);
+  });
+  const MAX_UPLOAD = 30 * 1024 * 1024;
+  const asBase64 = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(r.error); r.readAsDataURL(f); });
+  async function uploadFiles(files) {
+    const out = [], skipped = [];
+    for (const f of files) {
+      if (f.size > MAX_UPLOAD) { skipped.push(`${f.name} is over 30 MB`); continue; }
+      const name = f.name && f.name !== 'image.png' ? f.name : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+      try { out.push({ name, data: await asBase64(f) }); } catch { skipped.push(`${f.name || 'A folder'} couldn't be read (drag folders in from VS Code's Explorer)`); }
+    }
+    if (out.length) vscode.postMessage({ type: 'upload', files: out });
+    if (skipped.length) attachNotice(skipped.join('. ') + '.');
+  }
+  function attachNotice(text) {
+    const n = document.createElement('span'); n.className = 'att warn'; n.textContent = text;
+    atts.hidden = false; atts.appendChild(n); setTimeout(() => { n.remove(); atts.hidden = !atts.children.length; }, 6000);
+  }
+  handlers.attachError = m => attachNotice(m.text);
   handlers.attach = m => { for (const it of m.items) if (!attachments.some(a => a.label === it.label && a.path === it.path)) attachments.push(it); renderAtts(); input.focus(); };
   const toggleWeb = () => { input.value = withWeb(input.value, !hasWeb(input.value)); input.focus(); input.setSelectionRange(input.value.length, input.value.length); grow(); };
 

@@ -15,6 +15,7 @@ const http = require('http');
 
 const cfg = () => vscode.workspace.getConfiguration('kestrel');
 const lib = require('./lib');
+const attach = require('./attach');
 const compose = require('./media/compose');
 const { SCOPE_PROMPT, MODE_PROMPT, MODES } = lib;
 
@@ -124,7 +125,7 @@ class Chat {
     if (atts.length) {
       prompt += '\n\nAttached by the user:';
       for (const a of atts) {
-        if (a.kind === 'file') prompt += `\n- File: ${a.path} (read it with the Read tool)`;
+        if (a.kind === 'file') { if (a.read === undefined) Object.assign(a, attach.prepare(a.path)); prompt += '\n' + attach.promptLine(a); }
         else if (a.kind === 'folder') prompt += `\n- Folder: ${a.path} (you cannot list folders; read the files you need with the Read tool). Files in it:\n${folderListing(a.path).map(f => `  ${f}`).join('\n')}`;
         else prompt += `\n- ${a.label}:\n\`\`\`${a.lang || ''}\n${a.text}\n\`\`\``;
       }
@@ -138,7 +139,8 @@ class Chat {
     // Old chats were started in the workspace folder; their Claude sessions only resume from there.
     if (!this.meta.runDir) this.meta.runDir = this.meta.sessionId ? (this.meta.cwd || workspaceDir()) : RUN_DIR;
     fs.mkdirSync(this.meta.runDir, { recursive: true });
-    const attDirs = [...new Set(atts.filter(a => a.kind === 'file' || a.kind === 'folder').map(a => (a.kind === 'folder' ? a.path : path.dirname(a.path))))];
+    const attDirs = [...new Set(atts.filter(a => a.kind === 'file' || a.kind === 'folder')
+      .flatMap(a => (a.kind === 'folder' ? [a.path] : [path.dirname(a.path), a.read ? path.dirname(a.read) : null]).filter(Boolean)))];
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
       '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
@@ -293,6 +295,23 @@ class Binding {
     else if (m.type === 'setModel') cfg().update('model', m.model || '', vscode.ConfigurationTarget.Global).then(() => this.hub.broadcastState());
     else if (m.type === 'atQuery') this.hub.atItems(m.q || '').then(items => this.webview.postMessage({ type: 'atItems', seq: m.seq, items }));
     else if (m.type === 'pickFiles') this.hub.pickFiles().then(items => items.length && this.webview.postMessage({ type: 'attach', items }));
+    else if (m.type === 'upload') { // files dropped on or pasted into the panel: their bytes, saved where Claude can read them
+      const items = [], errors = [];
+      for (const f of m.files || []) {
+        try { items.push(attach.fileAttachment(attach.saveUpload(this.hub.uploadsDir(), f.name, f.data), f.name)); } catch (e) { errors.push(String(e.message || e)); }
+      }
+      if (items.length) this.webview.postMessage({ type: 'attach', items });
+      if (errors.length) this.webview.postMessage({ type: 'attachError', text: errors.join(' ') });
+    }
+    else if (m.type === 'attachUris') { // dragged from VS Code's Explorer or an editor tab: files and folders already on disk
+      const items = [];
+      for (const u of m.uris || []) {
+        let p; try { p = vscode.Uri.parse(String(u)).fsPath; } catch { continue; }
+        if (!p || !fs.existsSync(p)) continue;
+        items.push(fs.statSync(p).isDirectory() ? { kind: 'folder', path: p, label: path.basename(p) + '/' } : attach.fileAttachment(p));
+      }
+      if (items.length) this.webview.postMessage({ type: 'attach', items });
+    }
     else if (m.type === 'pickContext') this.hub.pickContext().then(items => items.length && this.webview.postMessage({ type: 'attach', items }));
     else if (m.type === 'stop') chat?.stop();
     else if (m.type === 'new') this.bind(this.hub.newChat());
@@ -482,9 +501,10 @@ class Hub {
     clearTimeout(this.histTimer);
     this.histTimer = setTimeout(() => { for (const b of this.bindings) b.webview.postMessage(this.historyMsg(b)); }, 100);
   }
+  uploadsDir() { const d = path.join(this.context.globalStorageUri.fsPath, 'uploads'); fs.mkdirSync(d, { recursive: true }); return d; }
   async pickFiles() {
     const uris = await vscode.window.showOpenDialog({ canSelectMany: true, openLabel: 'Attach to Kestrel chat' });
-    return (uris || []).map(u => ({ kind: 'file', path: u.fsPath, label: path.basename(u.fsPath) }));
+    return (uris || []).map(u => attach.fileAttachment(u.fsPath));
   }
   // The `@` picker: the editor's selection and file, the web token, then workspace folders and files, ranked for what was typed.
   async workspaceRels() {

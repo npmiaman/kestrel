@@ -374,3 +374,10 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .tempty{display:flex;align-items:center;gap:7px;padding:8px;font-size:12px;opacity:.6}.tempty svg{color:var(--accent)}
 .tadd{all:unset;display:flex;align-items:center;gap:9px;width:calc(100% - 16px);padding:8px;font-size:12px;opacity:.55;cursor:pointer;border-radius:7px}.tadd:hover{opacity:1;background:color-mix(in srgb,var(--vscode-foreground) 5%,transparent)}
 .tnew{display:flex;align-items:center;gap:10px;padding:6px 8px}.tnew input{flex:1;font:inherit;font-size:12.5px;background:none;color:var(--vscode-foreground);border:0;border-bottom:1px solid var(--vscode-panel-border);padding:3px 0;outline:none}.tnew input:focus{border-bottom-color:var(--accent)}
+
+/* drag & drop: a full-panel target while files are over it */
+#dropzone{position:fixed;inset:8px;z-index:50;display:flex;align-items:center;justify-content:center;border:1.5px dashed var(--vscode-focusBorder,#3794ff);border-radius:12px;background:color-mix(in srgb,var(--vscode-editor-background,#1e1e1e) 92%,var(--vscode-focusBorder,#3794ff));color:var(--vscode-foreground,#ccc);pointer-events:none}
+#dropzone[hidden]{display:none}
+.dzin{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.dzin b{font-size:14px;font-weight:600}.dzin span{font-size:12px;opacity:.7;max-width:260px}
+.att.warn{border-color:var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
