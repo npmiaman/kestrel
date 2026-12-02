@@ -14,6 +14,7 @@ invoice_create / agreement_create, which land here. The PDF is saved under ~/.ke
 from __future__ import annotations
 
 import datetime as dt
+import contextlib
 import json
 import re
 import sqlite3
@@ -41,10 +42,9 @@ def home() -> Path:
 
 
 def billing() -> dict:
-    try:
-        saved = json.loads((home() / "billing.json").read_text())
-    except (OSError, ValueError):
-        saved = {}
+    """Our side, from the documents database (table billing)."""
+    with records().con() as c:
+        saved = {r["key"]: json.loads(r["value"]) for r in c.execute("SELECT key, value FROM billing")}
     return {**DEFAULTS, **{k: v for k, v in saved.items() if k in BILLING_FIELDS and v not in (None, "")}}
 
 
@@ -52,13 +52,9 @@ def set_billing(updates: dict) -> dict:
     bad = sorted(set(updates) - set(BILLING_FIELDS))
     if bad:
         raise ValueError(f"unknown billing field(s): {', '.join(bad)}. Fields: {', '.join(BILLING_FIELDS)}")
-    try:
-        cur = json.loads((home() / "billing.json").read_text())
-    except (OSError, ValueError):
-        cur = {}
-    cur.update(updates)
-    home().mkdir(parents=True, exist_ok=True)
-    (home() / "billing.json").write_text(json.dumps({k: v for k, v in cur.items() if k in BILLING_FIELDS}, indent=2))
+    with records().con() as c:
+        c.executemany("INSERT INTO billing(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      [(k, json.dumps(v)) for k, v in updates.items()])
     return billing()
 
 
@@ -74,12 +70,49 @@ class Records:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.con() as c:
+            c.execute("PRAGMA journal_mode=WAL")
             c.execute(self.SCHEMA)
+            c.execute("CREATE TABLE IF NOT EXISTS billing(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            if "pdf" not in {r[1] for r in c.execute("PRAGMA table_info(documents)")}:
+                c.execute("ALTER TABLE documents ADD COLUMN pdf BLOB")  # the PDF itself, so the database holds everything
+            self._take_in(c)
 
+    def _take_in(self, c) -> None:
+        """Older Kestrels kept the PDFs only as files and billing in billing.json: copy both into the database (once)."""
+        for r in c.execute("SELECT id, path FROM documents WHERE pdf IS NULL AND status<>'deleted'").fetchall() + \
+                c.execute("SELECT id, path FROM documents WHERE pdf IS NULL AND status='deleted' AND data NOT LIKE '%\"_erased\": true%'").fetchall():
+            f = Path(r["path"])
+            if f.exists():
+                c.execute("UPDATE documents SET pdf=? WHERE id=?", (f.read_bytes(), r["id"]))
+        old = self.path.parent / "billing.json"
+        if old.exists():
+            try:
+                saved = json.loads(old.read_text())
+            except ValueError:
+                saved = {}
+            for k, v in saved.items():
+                if k in BILLING_FIELDS:
+                    c.execute("INSERT INTO billing(key, value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", (k, json.dumps(v)))
+            old.replace(old.with_name("billing.json.moved-into-documents-db"))
+
+    def ensure_file(self, did: int) -> None:
+        """If a document's PDF file is gone but the database has it, put the file back."""
+        with self.con() as c:
+            r = c.execute("SELECT path, pdf FROM documents WHERE id=?", (did,)).fetchone()
+        if r and r["pdf"] and not Path(r["path"]).exists():
+            Path(r["path"]).parent.mkdir(parents=True, exist_ok=True)
+            Path(r["path"]).write_bytes(r["pdf"])
+
+    @contextlib.contextmanager
     def con(self):
+        """A connection for one piece of work: committed (or rolled back) and always closed after."""
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
-        return c
+        try:
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def next_number(self, c, kind: str, prefix: str, year: int) -> str:
         stem = f"{prefix}-{year}-"
@@ -98,6 +131,7 @@ class Records:
 
     def out(self, r) -> dict:
         d = dict(r)
+        d.pop("pdf", None)  # the bytes stay in the database; callers get the path
         d["data"] = json.loads(d["data"])
         d["missing"] = json.loads(d["missing"])
         return d
@@ -129,6 +163,8 @@ class Records:
         if forever:
             src.unlink(missing_ok=True)
             dest, data["_erased"] = src, True
+            with self.con() as c:
+                c.execute("UPDATE documents SET pdf=NULL WHERE id=?", (did,))
         else:
             trash = home() / "documents" / ".trash"
             trash.mkdir(parents=True, exist_ok=True)
@@ -144,7 +180,11 @@ class Records:
         return {"id": did, "number": d["number"], "kind": d["kind"], "client": d["client"], "trash": None if forever else str(dest)}
 
     def trash(self) -> list[dict]:
-        """Deleted documents whose PDF is still in the trash, newest first."""
+        """Deleted documents whose PDF is still kept (in the trash folder, or in the database), newest first."""
+        with self.con() as c:
+            ids = [r["id"] for r in c.execute("SELECT id FROM documents WHERE status='deleted' AND pdf IS NOT NULL")]
+        for i in ids:
+            self.ensure_file(i)
         with self.con() as c:
             rows = [self.out(r) for r in c.execute("SELECT * FROM documents WHERE status='deleted' ORDER BY id DESC")]
         return [r for r in rows if not r["data"].get("_erased") and Path(r["path"]).exists()]
@@ -178,7 +218,7 @@ class Records:
         r = self._trashed(did)
         Path(r["path"]).unlink(missing_ok=True)
         with self.con() as c:
-            c.execute("UPDATE documents SET data=? WHERE id=?", (json.dumps(dict(r["data"], _erased=True)), did))
+            c.execute("UPDATE documents SET data=?, pdf=NULL WHERE id=?", (json.dumps(dict(r["data"], _erased=True)), did))
         return {"id": did, "number": r["number"], "kind": r["kind"], "client": r["client"]}
 
     def empty_trash(self) -> dict:
@@ -305,7 +345,8 @@ def _clear_draft(c, num: str, kind: str, replace: bool) -> None:
 
 def _save(db, c, kind, num, client, on, path, amount_, cur, data, missing) -> dict:
     did = db.add(c, kind=kind, number=num, client=client, date=on.isoformat(), amount=amount_, currency=cur, path=str(path),
-                 data=json.dumps(data), missing=json.dumps(sorted(set(missing))), created=dt.datetime.now().timestamp())
+                 data=json.dumps(data), missing=json.dumps(sorted(set(missing))), created=dt.datetime.now().timestamp(),
+                 pdf=Path(path).read_bytes())
     return did
 
 

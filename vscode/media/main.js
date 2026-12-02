@@ -7,6 +7,7 @@
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
+    safe: '<path d="M8 2l5 2v4c0 3-2.2 5.2-5 6-2.8-.8-5-3-5-6V4z"/><path d="M5.8 8l1.6 1.6L10.4 6.6"/>',
     trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>',
     list: '<path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.5 4.5h.5M2.5 8h.5M2.5 11.5h.5"/>',
     agreement: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h2.5"/>',
@@ -557,7 +558,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.25';
+  const UI_VERSION = '0.7.26';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -893,7 +894,7 @@
     const overview = ovTop + `<div class="otiles">${tile('clients', counts.clients, counts.clients === 1 ? 'client' : 'clients')}`
       + `${tile('documents', counts.documents, counts.documents === 1 ? 'document' : 'documents')}${tile('chats', counts.chats, counts.chats === 1 ? 'chat' : 'chats')}`
       + `${tile('todo', due.length, 'to-dos due')}</div>` + h;
-    const body = { overview, clients: secClients, documents: secDocs, chats: secChats, todo: secTodo }[section] || overview;
+    const body = { overview, clients: secClients, documents: secDocs, chats: secChats, todo: secTodo, backups: backupsSection() }[section] || overview;
     dash.innerHTML = `<div class="dwrap"><nav class="dnav" aria-label="Sections">${SECTIONS.map(x => `<button class="dni${x.id === section ? ' on' : ''}" data-act="section" data-sec="${x.id}" title="${esc(x.label)}"${x.id === section ? ' aria-current="page"' : ''}>`
       + `${gl(x.icon, 14)}<span>${esc(x.label)}</span>${counts[x.id] ? `<i>${counts[x.id]}</i>` : ''}</button>`).join('')}</nav><div class="dmain">${flash}${body}</div></div>`;
   }
@@ -902,6 +903,7 @@
   const SECTIONS = [
     { id: 'overview', label: 'Overview', icon: 'home' }, { id: 'clients', label: 'Clients', icon: 'briefcase' },
     { id: 'documents', label: 'Documents', icon: 'folder' }, { id: 'chats', label: 'Chats', icon: 'chat' }, { id: 'todo', label: 'To-do', icon: 'list' },
+    { id: 'backups', label: 'Backups', icon: 'safe' },
   ];
   const TRASH = ':trash'; // the Trash "folder" (a marker no client name starts with)
   let section = (vscode.getState() || {}).section || 'overview', allDocs = null, docFolder = null, docKind = 'all', chatQ = '';
@@ -909,6 +911,7 @@
     section = SECTIONS.some(x => x.id === sec) ? sec : 'overview';
     vscode.setState({ ...(vscode.getState() || {}), section });
     if (section === 'documents') vscode.postMessage({ type: 'documents' });
+    if (section === 'backups') vscode.postMessage({ type: 'backups' });
     renderDash(); dash.scrollTop = 0;
   }
   let trashDocs = [];
@@ -961,6 +964,31 @@
         + `${last ? `<span class="dmut">Last: ${esc(last)}</span>` : ''}</button>`;
     }).join('') + (trashDocs.length ? `<button class="dfold dtrash" data-act="docFolder" data-folder="${TRASH}" title="Deleted documents">${gl('trash', 18)}<b>Trash</b>`
       + `<span>${trashDocs.length} deleted</span><span class="dmut">Restore or delete for good</span></button>` : '') + '</div>';
+    return h;
+  }
+  // Backups: every Kestrel database copied every few minutes and once a day, outside Kestrel's own folders (backup.py).
+  let backupInfo = null, backingUp = false;
+  handlers.backups = m => { backupInfo = m.data || null; backingUp = false; if (m.error) backupInfo = { error: m.error }; if (view === 'home') renderDash(); };
+  const mb = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
+  function backupsSection() {
+    const b = backupInfo;
+    let h = `<div class="dh"><span>Backups</span><span class="dsub">every database, kept safe in a separate folder</span><span class="sp"></span>`
+      + `<button class="dl" data-act="revealBackups">${gl('folder', 12)} Show in Finder</button></div>`;
+    if (!b) return h + `<div class="dquiet">${gl('safe', 12)} Checking…</div>`;
+    if (b.error) return h + `<div class="dwarn">${gl('warn', 13)}<span>${esc(b.error)}</span></div>`;
+    const last = b.last && b.last.at ? ago(b.last.at * 1000) : '';
+    const problems = b.last ? [...(b.last.live.errors || []), ...((b.last.snapshot || {}).errors || [])] : [];
+    h += `<div class="dcard bkcard"><div class="bkrow">${gl(b.ok ? 'check' : 'warn', 14)}<b>${b.ok ? `Backed up ${last === 'now' ? 'just now' : `${esc(last)} ago`}` : b.last ? 'The last backup had a problem' : 'No backup yet'}</b>`
+      + `<span class="sp"></span><button class="db pri sm" data-act="backupNow"${backingUp ? ' disabled' : ''}>${backingUp ? 'Backing up…' : 'Back up now'}</button></div>`
+      + `<div class="dmut bkline">A live copy of every database is refreshed every ${b.every_minutes} minutes when something changes (${mb(b.live_size || 0)}), plus one snapshot a day, kept for ${b.keep_days} days.</div>`
+      + `<div class="dmut bkline">Clients, to-dos and activity · browser profiles · chats · invoices and agreements with their PDFs · billing details · sign-in and keys.</div>`
+      + (problems.length ? `<div class="dwarn">${gl('warn', 13)}<span>${esc(problems.join(' · '))}</span></div>` : '') + `</div>`;
+    h += `<div class="dh"><span>Daily snapshots</span><span class="dsub">${b.snapshots.length}</span></div>`;
+    h += b.snapshots.length ? `<div class="dcard dchats">${b.snapshots.map(x => `<div class="drowwrap trow"><span class="cst">${gl('safe', 12)}</span><span class="ct"><b>${esc(x.date)}</b></span>`
+        + `<span class="dmut cc">${mb(x.size)}</span>${x.errors && x.errors.length ? `<span class="dmut cq warn">problem</span>` : ''}</div>`).join('')}</div>`
+        + `<div class="dquiet">${gl('safe', 12)} To restore one: quit Kestrel, then run <code>kestrel backups restore ${esc(b.snapshots[0].date)}</code> (or <code>live</code>). What's there now is set aside first.</div>`
+      : `<div class="dquiet">${gl('safe', 12)} The first snapshot is made today.</div>`;
+    h += `<div class="dquiet">${gl('folder', 12)} ${esc(b.dir)} (on this Mac only)</div>`;
     return h;
   }
   // Chats: every saved chat, newest first, with a search box.
@@ -1039,6 +1067,8 @@
     else if (act === 'section') goSection(b.dataset.sec);
     else if (act === 'docFolder') { docFolder = b.dataset.folder || null; docKind = 'all'; vscode.postMessage({ type: 'documents' }); renderDash(); dash.scrollTop = 0; }
     else if (act === 'docKind') { docKind = b.dataset.kind; renderDash(); }
+    else if (act === 'backupNow') { backingUp = true; renderDash(); vscode.postMessage({ type: 'backupNow' }); }
+    else if (act === 'revealBackups') vscode.postMessage({ type: 'revealBackups' });
     else if (act === 'trash') vscode.postMessage({ type: 'trashAction', op: b.dataset.op, id: Number(b.dataset.doc) });
     else if (act === 'deleteDoc') vscode.postMessage({ type: 'deleteDocument', id: Number(b.dataset.doc) });
     else if (act === 'revealDocs') vscode.postMessage({ type: 'revealDocument', id: Number(b.dataset.doc) });
@@ -1059,6 +1089,7 @@
   handlers.dashboard = m => {
     if (m.error) dashErr = m.error; else { dashData = m.data; dashErr = ''; }
     if (view === 'home' && section === 'documents') vscode.postMessage({ type: 'documents' });
+    if (view === 'home' && section === 'backups' && !backingUp) vscode.postMessage({ type: 'backups' });
     if (view === 'home' && !(document.activeElement && document.activeElement.id === 'chatQ')) renderDash(); // don't steal the search box mid-typing
   };
   dash.addEventListener('input', e => { if (e.target.id !== 'chatQ') return; chatQ = e.target.value; const pos = e.target.selectionStart; renderDash(); const q = document.getElementById('chatQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });

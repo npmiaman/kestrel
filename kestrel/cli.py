@@ -152,6 +152,10 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--browser", action="store_true", help="use your browser instead of a native window")
     a.add_argument("--no-window", action="store_true", help="serve only (automation API), open nothing")
 
+    bks = sub.add_parser("backups", help="automatic backups of every Kestrel database on this Mac: now | status | restore WHICH")
+    bks.add_argument("action", choices=["now", "status", "restore"])
+    bks.add_argument("which", nargs="?", help="restore: 'live' or a daily date (YYYY-MM-DD)")
+
     for name in ("register", "login"):
         x = sub.add_parser(name)
         x.add_argument("email")
@@ -308,6 +312,27 @@ def main(argv=None) -> None:
     if args.cmd == "app":
         from .desktop import serve
         serve(args.port, native=not args.browser and not args.no_window, open_browser=not args.no_window)
+        return
+    if args.cmd == "backups":
+        from . import backup
+        if args.action == "now":
+            r = backup.run(force_snapshot=True)
+            print(f"Backed up to {r['dir']}: {', '.join(r['live']['copied'] + (r['snapshot'] or {}).get('copied', [])) or 'nothing had changed'}")
+            for e in r["live"]["errors"] + (r["snapshot"] or {}).get("errors", []):
+                print("  problem:", e)
+        elif args.action == "status":
+            st = backup.status()
+            print(f"{st['dir']}  ({'ok' if st['ok'] else 'see problems'})")
+            for sn in st["snapshots"]:
+                print(f"  {sn['date']}  {sn['size'] / 1e6:.1f} MB" + (f"  problems: {sn['errors']}" if sn["errors"] else ""))
+        else:
+            if not args.which:
+                raise SystemExit("say which backup: 'live' or a date like 2026-12-02 (kestrel backups status lists them)")
+            print("Stop Kestrel first: launchctl bootout of com.amanpandit.kestrel.app and .server (or quit the app and server).")
+            if input(f"Restore {args.which} over the current data? Type 'restore' to go on: ").strip() != "restore":
+                raise SystemExit("nothing changed")
+            r = backup.restore(args.which)
+            print(f"Restored {', '.join(r['restored'])} from {r['from']}. What was there before is in {r['set_aside']}.")
         return
     if args.cmd == "fetch-browser":
         from camoufox.__main__ import cli

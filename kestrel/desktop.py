@@ -708,6 +708,7 @@ def make_app() -> FastAPI:
     # ---- invoices and agreements (documents.py): PDFs in ~/.kestrel-app/documents/, recorded in documents.db
     def doc_out(d: dict) -> dict:
         from . import documents
+        documents.records().ensure_file(d["id"])  # a lost PDF file comes back from the database
         pages = [str(p) for p in documents.preview(d["path"])] if Path(d["path"]).exists() else []
         return {"id": d["id"], "kind": d["kind"], "number": d["number"], "client": d["client"], "date": d["date"], "amount": d["amount"],
                 "currency": d["currency"], "status": d["status"], "pdf": d["path"], "file_name": Path(d["path"]).name,
@@ -800,6 +801,25 @@ def make_app() -> FastAPI:
             return doc_out(documents.records().set_status(did, str(body.get("status") or "")))
         except ValueError as e:
             raise BadInput(str(e))
+
+    # ---- backups (backup.py): every database, copied every few minutes and once a day, outside Kestrel's own folders
+    @app.get("/v1/backups")
+    def v1_backups():
+        from . import backup
+        return backup.status()
+
+    @app.post("/v1/backups/now")
+    def v1_backup_now():
+        from . import backup
+        backup.run(force_snapshot=True)
+        return backup.status()
+
+    @app.post("/v1/backups/reveal")
+    def v1_backup_reveal():
+        from . import backup
+        backup.backup_dir().mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["open", str(backup.backup_dir())])
+        return {"ok": True}
 
     # ---- who the chat is talking to: the signed-in person and their business (name and team only, nothing secret)
     @app.get("/v1/whoami")
@@ -1284,6 +1304,8 @@ def _try_key(c: Client, tid: int) -> bool:
 
 def serve(port: int = 4510, native: bool = True, open_browser: bool = True) -> None:
     import uvicorn
+    from . import backup
+    backup.start_background()  # every database, copied now and every few minutes, plus a daily snapshot
     url = f"http://127.0.0.1:{port}"
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
     server = uvicorn.Server(uvicorn.Config(make_app(), host="127.0.0.1", port=port, log_level="warning"))

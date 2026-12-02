@@ -10,6 +10,7 @@ a window that still has it can't bring it back.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import threading
@@ -33,11 +34,17 @@ class ChatDB:
         with self.con() as c:
             c.executescript(SCHEMA)
 
-    def con(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def con(self):
+        """A connection for one piece of work: committed (or rolled back) and always closed after."""
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        return c
+        try:
+            c.execute("PRAGMA journal_mode=WAL")
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def index(self, include_deleted: bool = False) -> list[dict]:
         """Every chat's metadata, newest first (with tombstones when asked: {id, deleted})."""

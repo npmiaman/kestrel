@@ -436,6 +436,12 @@ class Binding {
     else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
     else if (m.type === 'documents') Promise.all([this.hub.fleet.getJson('/v1/documents?limit=500'), this.hub.fleet.getJson('/v1/documents/trash').catch(() => [])])
       .then(([items, trash]) => this.webview.postMessage({ type: 'documents', items, trash }), () => {});
+    else if (m.type === 'backups') this.hub.fleet.getJson('/v1/backups').then(data => this.webview.postMessage({ type: 'backups', data }),
+      e => this.webview.postMessage({ type: 'backups', error: String(e.message || e) }));
+    else if (m.type === 'backupNow') this.hub.fleet.request('POST', '/v1/backups/now', undefined, 120000).then(data => {
+      this.webview.postMessage({ type: 'backups', data }); vscode.window.setStatusBarMessage('Kestrel backed up', 4000);
+    }, e => this.webview.postMessage({ type: 'backups', error: `The backup didn't finish: ${e.message || e}` }));
+    else if (m.type === 'revealBackups') this.hub.fleet.request('POST', '/v1/backups/reveal').catch(() => {});
     else if (m.type === 'trashAction') this.hub.trashAction(String(m.op), Number(m.id));
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
@@ -515,13 +521,13 @@ class Fleet {
   }
   profilesNow() { return this.getJson('/v1/profiles'); }
   getJson(path) { return this.request('GET', path); }
-  async request(method, path, payload) {
+  async request(method, path, payload, timeout = 4000) {
     const key = await this.apiKey();
     if (!key) throw new Error('no key');
     const data = payload === undefined ? null : JSON.stringify(payload);
     return new Promise((res, rej) => {
       const headers = { 'X-API-Key': key, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}) };
-      const r = http.request({ host: '127.0.0.1', port: appPort(), path, method, headers, timeout: 4000 }, resp => {
+      const r = http.request({ host: '127.0.0.1', port: appPort(), path, method, headers, timeout }, resp => {
         let b = ''; resp.on('data', d => { b += d; });
         resp.on('end', () => {
           let body = null; try { body = JSON.parse(b); } catch {}

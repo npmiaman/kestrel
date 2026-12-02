@@ -459,3 +459,7 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .trow{gap:8px;padding:5px 8px;min-height:30px;font-size:12px}.trow .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .db.danger{color:var(--vscode-errorForeground,#f48771)}
 .dl.warnl{color:var(--vscode-errorForeground,#f48771)}
+
+/* Home: backups */
+.bkcard{display:flex;flex-direction:column;gap:6px}.bkrow{display:flex;align-items:center;gap:8px;font-size:12.5px}.bkrow .sp{flex:1}
+.bkline{font-size:11.5px;line-height:1.45}.dquiet code{font-family:var(--vscode-editor-font-family,monospace);font-size:11px;padding:0 3px;border-radius:3px;background:color-mix(in srgb,var(--vscode-foreground,#ccc) 8%,transparent)}
