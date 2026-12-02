@@ -212,6 +212,19 @@ def preview(path: str | Path, scale: float = 3.0) -> list[Path]:
         doc.close()
 
 
+def _clear_draft(c, num: str, kind: str, replace: bool) -> None:
+    """A number is used once. With replace, a draft of the same kind is remade under it: its record, file and previews go."""
+    old = c.execute("SELECT * FROM documents WHERE number=?", (num,)).fetchone()
+    if not old:
+        return
+    if not (replace and old["kind"] == kind and old["status"] == "draft"):
+        raise ValueError(f"there is already a document numbered {num}" + (f" (only a draft {kind} can be remade)" if replace else ""))
+    c.execute("DELETE FROM documents WHERE id=?", (old["id"],))
+    op = Path(old["path"])
+    for f in [op, *op.parent.joinpath(".previews").glob(f"{op.stem}-p*.png")]:
+        f.unlink(missing_ok=True)
+
+
 def _save(db, c, kind, num, client, on, path, amount_, cur, data, missing) -> dict:
     did = db.add(c, kind=kind, number=num, client=client, date=on.isoformat(), amount=amount_, currency=cur, path=str(path),
                  data=json.dumps(data), missing=json.dumps(sorted(set(missing))), created=dt.datetime.now().timestamp())
@@ -273,14 +286,7 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
     db = records()
     with db.lock, db.con() as c:
         num = str(number).strip() or db.next_invoice(c, int(b.get("invoice_start") or 1))
-        old = c.execute("SELECT * FROM documents WHERE number=?", (num,)).fetchone()
-        if old and not (replace and old["kind"] == "invoice" and old["status"] == "draft"):
-            raise ValueError(f"there is already a document numbered {num}" + (" (only a draft invoice can be remade)" if replace else ""))
-        if old:  # remaking a draft: the old record and its file and previews go
-            c.execute("DELETE FROM documents WHERE id=?", (old["id"],))
-            op = Path(old["path"])
-            for f in [op, *op.parent.joinpath(".previews").glob(f"{op.stem}-p*.png")]:
-                f.unlink(missing_ok=True)
+        _clear_draft(c, num, "invoice", replace)
         pdf = FPDF(format="A4", unit="mm")
         pdf.set_auto_page_break(False)
         pdf.set_margins(14.5, 14, 16)
@@ -498,10 +504,11 @@ def _render_body(pdf, md: str):
 
 def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_dms: int | str | None = None,
                    n_comments: int | str | None = None, n_posts: int | str | None = None, fee: str | float | None = None,
-                   client_company: str = "", number: str = "") -> dict:
+                   client_company: str = "", number: str = "", replace: bool = False) -> dict:
     """Make Pigeon's Reddit marketing services agreement for a client, from the template's 7 fields. client_company (if given)
     is the name after "Pigeon x"; fee: "INR 40,000" or a number (in our currency). Refused while any field is missing, so
-    no agreement ever goes out looking like a blank form."""
+    no agreement ever goes out looking like a blank form. replace=True with a number remakes that agreement while it's still a
+    draft (same number)."""
     shown = (client_company or client or "").strip()
     need = [k for k, v in (("client name", shown), ("start date", start_date), ("number of DMs", n_dms), ("number of comments", n_comments),
                            ("number of posts", n_posts), ("fee", fee)) if v in (None, "")]
@@ -530,8 +537,7 @@ def make_agreement(client: str, start_date: str = "", n_weeks: int | str = 4, n_
     db = records()
     with db.lock, db.con() as c:
         num = number.strip() or db.next_number(c, "agreement", "AGR", start.year)
-        if c.execute("SELECT 1 FROM documents WHERE number=?", (num,)).fetchone():
-            raise ValueError(f"there is already a document numbered {num}")
+        _clear_draft(c, num, "agreement", replace)
         pdf = _agreement_doc()
         L = pdf.l_margin
         # Pigeon x <client>, and the date it starts

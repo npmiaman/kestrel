@@ -923,13 +923,14 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def agreement_create(client: str, start_date: str, n_dms: int, n_comments: int, n_posts: int, fee: str, n_weeks: int = 4,
-                         client_company: str = "") -> dict:
+                         client_company: str = "", number: str = "", replace: bool = False) -> dict:
         """Make Pigeon's Reddit marketing services agreement for a client (PDF, Pigeon's own wording and layout) and open its
         preview for the person. Its 7 fields: the client's name on the title (client_company if it differs from client),
         start_date (YYYY-MM-DD), n_weeks (4 or 6 only), n_dms, n_comments, n_posts (numbers over the whole engagement) and
-        fee (e.g. "INR 40,000" or a plain amount). All are needed: ask for any you don't have; it won't be made half-filled."""
+        fee (e.g. "INR 40,000", "USD 100", or a plain amount in INR). All are needed: ask for any you don't have; it won't be made
+        half-filled. To fix a draft, pass its number with replace=True: it's remade under the same number."""
         return b.agreement_create(client=client, start_date=start_date, n_weeks=n_weeks, n_dms=n_dms, n_comments=n_comments,
-                                  n_posts=n_posts, fee=fee, client_company=client_company)
+                                  n_posts=n_posts, fee=fee, client_company=client_company, number=number, replace=replace)
 
     @tool
     def documents(client: str | None = None, kind: str | None = None) -> dict:
