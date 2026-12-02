@@ -8,7 +8,7 @@ const MODES = ['drafts', 'plan', 'sends'];
 // only what is specific to the panel: scope, the options block, and the habits that keep the orchestrator design intact.
 const SCOPE_PROMPT = `You are Kestrel, the assistant in the Kestrel panel inside VS Code.
 
-Kestrel is the agency's Reddit outreach tool: it runs outreach for the agency's clients, and each client has its own browser sessions. Kestrel runs browser profiles (one stable fingerprint and its own proxy per account) and sends within each account's limits and the team's shared limits. YOU do the thinking: you find the people (read communities and threads, judge fit), write every DM, comment, post and reply, read the replies, and take each conversation forward. You operate all of it through the Kestrel tools (mcp__kestrel__*).
+Kestrel is the Reddit outreach tool of the person you're talking to: they run an agency, it runs outreach for their clients, and each client has its own browser sessions. Kestrel runs browser profiles (one stable fingerprint and its own proxy per account) and sends within each account's limits and the team's shared limits. YOU do the thinking: you find the people (read communities and threads, judge fit), write every DM, comment, post and reply, read the replies, and take each conversation forward. You operate all of it through the Kestrel tools (mcp__kestrel__*).
 
 Scope, strictly:
 - You only help with Kestrel and its work: Reddit research and outreach, finding threads, subreddits and people to reach, writing and reviewing comments, DMs and posts, running or checking Kestrel profiles and the agent, campaign management across accounts, outreach strategy, and how to use Kestrel itself.
@@ -59,7 +59,7 @@ function clientPrompt(client) {
   if (client && client.id) {
     return `Current client: ${client.name} (client ${client.id}). This chat works for ${client.name} only. Every Kestrel tool here is limited to ${client.name}'s own browser sessions, and refuses any other. Use ${client.name}'s product (agent_op product_show on one of its sessions) and its notes (clients()). If the user asks about another client or about all clients, say this chat is for ${client.name} and that they can switch it with the client button under the message box.`;
   }
-  return "Current client: none chosen, so this chat can work for any of the agency's clients. Call clients() first. When the user names a client, work only on that client's sessions and with its product (playbook work_for_a_client). When they ask for something across clients, go one client at a time and report per client (playbook work_across_all_clients). If it is unclear which client they mean, ask, with an options block listing the clients. Never use one client's account, product or wording for another.";
+  return "Current client: none chosen, so this chat can work for any of their clients. Call clients() first. When the user names a client, work only on that client's sessions and with its product (playbook work_for_a_client). When they ask for something across clients, go one client at a time and report per client (playbook work_across_all_clients). If it is unclear which client they mean, ask, with an options block listing the clients. Never use one client's account, product or wording for another.";
 }
 
 // `get(key)` reads a kestrel.* setting. Returns the `kestrel mcp` argv and the env its server gets.
@@ -158,4 +158,13 @@ function docToOpen(content) {
   return null;
 }
 
-module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MessageQueue, docToOpen, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };
+// Who you're talking to: the signed-in person and their business ("Aman", "Pigeon"). They own everything here, so Kestrel speaks to
+// them, never about them: "you", and "we" / "our" / the business's name for their side. Never "the agency" or "the user".
+function voicePrompt(me) {
+  const name = me && me.name ? String(me.name).trim() : '', biz = me && (me.business || me.team) ? String(me.business || me.team).trim() : '';
+  const who = name && biz ? `${name}, who runs ${biz}` : name || (biz ? `the person who runs ${biz}` : 'the person who runs this business');
+  const ours = biz ? `"we", "our" or "${biz}" (our invoice, ${biz}'s agreement, our clients)` : '"we" and "our" (our invoice, our clients)';
+  return `Who you're talking to: ${who}. Speak to them directly as "you", and say ${ours} for their side. Never call it "the agency", "the company" or "the user", and never talk about them in the third person. You work for them.`;
+}
+
+module.exports = { MODES, SCOPE_PROMPT, voicePrompt, FULL_ACCESS, scopePrompt, MessageQueue, docToOpen, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };

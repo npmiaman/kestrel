@@ -355,3 +355,9 @@ def test_the_tracker_lock_guards_the_same_template_kestrel_copies():
     for how in (tracker.make_how("Acme"), tracker.UPDATE_HOW):
         assert "format" in how.lower()  # every how-to says the format stays as it is
     assert "ID (" not in tracker.UPDATE_HOW and "Last checked" not in tracker.UPDATE_HOW  # the columns Ishit's sheet dropped
+
+
+def test_the_panel_learns_who_it_is_talking_to(app):
+    from kestrel.desktop import api_key
+    r = app.get("/v1/whoami", headers={"X-API-Key": api_key()}).json()
+    assert r["team"] == "Agency" and r["business"] in ("Pigeon", "Agency") and set(r) == {"name", "team", "business"}  # nothing secret

@@ -7,6 +7,7 @@
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
+    trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>',
     list: '<path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.5 4.5h.5M2.5 8h.5M2.5 11.5h.5"/>',
     agreement: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h2.5"/>',
     folder: '<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>',
@@ -556,7 +557,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.23';
+  const UI_VERSION = '0.7.24';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -911,11 +912,12 @@
   }
   handlers.documents = m => { allDocs = m.items || []; if (view === 'home') renderDash(); };
   const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const docRow = x => `<button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
+  const docRow = x => `<div class="drowwrap"><button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
     + `<span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'}</span>`
     + `${x.missing && (x.missing.length || x.missing > 0) ? `<span class="dmut cq warn">${Array.isArray(x.missing) ? x.missing.length : x.missing} missing</span>` : ''}`
     + `${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}<span class="dmut cc">${esc(x.date || '')}</span>`
-    + `<span class="dpill st-${esc(x.status)}">${esc(x.status)}</span></button>`;
+    + `<span class="dpill st-${esc(x.status)}">${esc(x.status)}</span></button>`
+    + `<button class="cdel" data-act="deleteDoc" data-doc="${x.id}" title="Delete ${esc(x.number)}" aria-label="Delete ${x.kind} ${esc(x.number)}">${gl('trash', 12)}</button></div>`;
   // Documents: a folder per client (every client has one, even before its first document); inside, invoices and agreements.
   function docsSection(d) {
     const docs = allDocs || d.documents || [];
@@ -1022,6 +1024,7 @@
     else if (act === 'section') goSection(b.dataset.sec);
     else if (act === 'docFolder') { docFolder = b.dataset.folder || null; docKind = 'all'; vscode.postMessage({ type: 'documents' }); renderDash(); dash.scrollTop = 0; }
     else if (act === 'docKind') { docKind = b.dataset.kind; renderDash(); }
+    else if (act === 'deleteDoc') vscode.postMessage({ type: 'deleteDocument', id: Number(b.dataset.doc) });
     else if (act === 'revealDocs') vscode.postMessage({ type: 'revealDocument', id: Number(b.dataset.doc) });
     else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }
     else if (act === 'allChats') { setView('agent'); openHist(); }

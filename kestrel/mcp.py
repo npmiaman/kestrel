@@ -202,6 +202,10 @@ class Backend:
     def document_open(self, id: int) -> dict:
         return self._doc(self._api("GET", f"/documents/{int(id)}"))
 
+    def document_delete(self, id: int) -> dict:
+        r = self._api("DELETE", f"/documents/{int(id)}")
+        return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is in Kestrel's documents trash; its number won't be reused."}
+
     def document_status(self, id: int, status: str) -> dict:
         return self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
 
@@ -771,7 +775,7 @@ INSTRUCTIONS = (
     "cannot be changed from here. If a call says the agent is busy, wait; one job at a time per session. "
     "post_reddit_comment and send_reddit_dm act directly in a standalone profile; they obey the same limits, but prefer "
     "send_lead / post_comment. "
-    "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
+    "CLIENTS: Kestrel runs outreach for the clients of the person you're talking to (their agency; speak to them as \"you\", their business as \"we\"/\"our\", never \"the agency\"). Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
     "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
@@ -882,7 +886,7 @@ def register(srv, backend: Backend) -> None:
 
     @tool
     def clients() -> list[dict]:
-        """The agency's clients, each with its notes and its browser sessions (profile ids). Work for a client happens ONLY on its own
+        """Your person's clients (the ones their agency works for), each with its notes and its browser sessions (profile ids). Work for a client happens ONLY on its own
         sessions. Call this first whenever the person names a client, or asks for something across all clients."""
         return b.clients()
 
@@ -941,6 +945,12 @@ def register(srv, backend: Backend) -> None:
     def document_open(id: int) -> dict:
         """Show the person a document: opens its preview in a Kestrel tab, with buttons to open the PDF or show it in Finder."""
         return b.document_open(id)
+
+    @tool
+    def document_delete(id: int) -> dict:
+        """Delete an invoice or agreement the person asked you to delete (say which one first if there's any doubt). Its PDF goes to
+        Kestrel's documents trash, and an invoice's number is never reused."""
+        return b.document_delete(id)
 
     @tool
     def document_status(id: int, status: str) -> dict:

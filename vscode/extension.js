@@ -236,7 +236,7 @@ class Chat {
         '--setting-sources', 'local', '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
     if (full) access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command: this.hub.guardCommand() }] }] } }));
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...access,
-      '--system-prompt', lib.scopePrompt(full) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
+      '--system-prompt', lib.scopePrompt(full) + '\n' + lib.voicePrompt(this.hub.fleet.me) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
       '--disable-slash-commands'];
     for (const d of attDirs) args.push('--add-dir', d);
     if (c.get('showThinking')) args.push('--thinking-display', 'summarized'); // streams Claude's reasoning summary as thinking_delta
@@ -435,6 +435,9 @@ class Binding {
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
     else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
     else if (m.type === 'documents') this.hub.fleet.getJson('/v1/documents?limit=500').then(items => this.webview.postMessage({ type: 'documents', items }), () => {});
+    else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
+      if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
+    });
     else if (m.type === 'revealDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf)), () => {});
     else if (m.type === 'openDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => this.hub.openDocument(d),
       e => vscode.window.showWarningMessage(`Couldn't open that document: ${e.message || e}`));
@@ -539,7 +542,8 @@ class Fleet {
       const live = this.profiles.filter(p => p.running);
       next = { up: true, signin: false, running: live.length, noProxy: live.filter(p => !p.proxy_host).length };
       this.downSince = 0;
-      try { // the agency's clients, for the composer's client picker
+      try { this.me = await this.getJson('/v1/whoami'); } catch {} // who the chat talks to ("Aman", "Pigeon")
+      try { // the clients, for the composer's client picker
         const cs = (await this.getJson('/v1/clients')).map(c => ({ id: c.id, name: c.name, sheet_url: c.sheet_url || '' })); // sheet_url: for the tracker lock
         if (JSON.stringify(cs) !== JSON.stringify(this.clients)) { this.clients = cs; this.hub.broadcastClients?.(); }
       } catch {}
@@ -746,9 +750,25 @@ class Hub {
       if (m.type === 'openPdf') vscode.env.openExternal(vscode.Uri.file(d.pdf));
       else if (m.type === 'reveal') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf));
       else if (m.type === 'savePdf') this.downloadPdf(d);
+      else if (m.type === 'deleteDoc' && d.id) this.deleteDocument(d.id);
     });
     panel.onDidDispose(() => this.docs.delete(d.pdf));
     this.docs.set(d.pdf, panel);
+  }
+  // Delete a document: asks first (VS Code's own dialog, the panel can't show one), then the PDF goes to Kestrel's documents
+  // trash and the record is hidden; an open preview of it closes. Resolves true when it was deleted.
+  async deleteDocument(id) {
+    let d;
+    try { d = await this.fleet.getJson(`/v1/documents/${id}`); } catch (e) { vscode.window.showWarningMessage(`Couldn't find that document: ${e.message || e}`); return false; }
+    const what = `${d.kind === 'invoice' ? 'invoice' : 'agreement'} ${d.number} for ${d.client}`;
+    const pick = await vscode.window.showWarningMessage(`Delete ${what}?`, { modal: true, detail: `${d.file_name} moves to Kestrel's documents trash, so it can be recovered.${d.kind === 'invoice' ? ' Its number won\'t be used again.' : ''}` }, 'Delete');
+    if (pick !== 'Delete') return false;
+    try { await this.fleet.request('DELETE', `/v1/documents/${id}`); } catch (e) { vscode.window.showErrorMessage(`Couldn't delete ${what}: ${e.message || e}`); return false; }
+    const tab = this.docs && this.docs.get(d.pdf);
+    if (tab) tab.dispose();
+    for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
+    vscode.window.setStatusBarMessage(`Deleted ${what}`, 4000);
+    return true;
   }
   // Download PDF: a Save dialog that starts in Downloads with the document's own name; the copy keeps the original untouched.
   async downloadPdf(d) {
@@ -803,12 +823,14 @@ button.pri{background:var(--vscode-button-background);color:var(--vscode-button-
 <span class="zoom" role="group" aria-label="Zoom"><button id="out" title="Zoom out (Ctrl/Cmd -)" aria-label="Zoom out">${ico('<path d="M3.5 8h9"/>')}</button><button id="pct" title="Back to fit (Ctrl/Cmd 0)">Fit</button><button id="in" title="Zoom in (Ctrl/Cmd +)" aria-label="Zoom in">${ico('<path d="M3.5 8h9M8 3.5v9"/>')}</button></span>
 <button id="save" class="pri" title="Save a copy of the PDF (to Downloads, or anywhere you choose)">${ico('<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7"/><path d="M2.5 11v2.5h11V11"/>')}Download PDF</button>
 <button id="pdf">${ico('<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>')}Open PDF</button>
-<button id="reveal">${ico('<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>')}Show in Finder</button></div>${miss}
+<button id="reveal">${ico('<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>')}Show in Finder</button>
+${d.id ? `<button id="del" title="Delete this document (it goes to Kestrel's documents trash)">${ico('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>')}Delete</button>` : ''}</div>${miss}
 <div id="view"><div class="pages">${imgs || '<div class="none">No preview: the PDF is missing. Ask Kestrel to make it again.</div>'}</div></div>
 <script nonce="${nonce}">
 const vs = acquireVsCodeApi();
 document.getElementById('pdf').onclick = () => vs.postMessage({ type: 'openPdf' });
 document.getElementById('save').onclick = () => vs.postMessage({ type: 'savePdf' });
+const del = document.getElementById('del'); if (del) del.onclick = () => vs.postMessage({ type: 'deleteDoc' });
 document.getElementById('reveal').onclick = () => vs.postMessage({ type: 'reveal' });
 // Zoom: 1 = the page fits the tab's width (up to 820 px). Buttons, Ctrl/Cmd +/-/0, Ctrl/Cmd + scroll or a trackpad pinch,
 // and double-click a page (to 200% and back). The point under the cursor (or the middle) stays put while zooming.

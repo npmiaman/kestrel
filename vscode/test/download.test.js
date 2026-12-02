@@ -56,3 +56,26 @@ test('a PDF that is gone says so instead of failing quietly', async () => {
   await download({ pdf: path.join(dir, 'gone.pdf'), file_name: 'gone.pdf' });
   assert.match(said.pop()[1], /isn't on this computer any more/);
 });
+
+test('delete asks first; only "Delete" removes it, then the open preview closes and the lists refresh', async () => {
+  const calls = [], refreshed = [];
+  let closed = false;
+  const fake = {
+    fleet: {
+      getJson: async () => ({ id: 7, kind: 'invoice', number: '36916', client: 'Chitra', file_name: 'Invoice_36916_Chitra_2026-12-02.pdf', pdf: '/x/a.pdf' }),
+      request: async (m, p) => { calls.push(`${m} ${p}`); return {}; },
+    },
+    docs: new Map([['/x/a.pdf', { dispose: () => { closed = true; } }]]),
+    bindings: new Set([{ onMessage: m => refreshed.push(m.type) }]),
+  };
+  vscodeStub.window.setStatusBarMessage = () => {};
+  vscodeStub.window.showWarningMessage = async (msg, opts, ...buttons) => { said.push(['ask', msg, opts && opts.modal, buttons]); return undefined; };
+  assert.equal(await Hub.prototype.deleteDocument.call(fake, 7), false);
+  assert.deepEqual(said.pop(), ['ask', 'Delete invoice 36916 for Chitra?', true, ['Delete']]);
+  assert.deepEqual(calls, []); // cancelled: nothing deleted
+  vscodeStub.window.showWarningMessage = async () => 'Delete';
+  assert.equal(await Hub.prototype.deleteDocument.call(fake, 7), true);
+  assert.deepEqual(calls, ['DELETE /v1/documents/7']);
+  assert.ok(closed);
+  assert.deepEqual(refreshed, ['documents', 'dashboard']);
+});

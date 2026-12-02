@@ -446,3 +446,10 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .crow .st-paid,.crow .st-signed{color:var(--vscode-testing-iconPassed,#3fb950);border-color:currentColor}
 .crow .st-sent{color:var(--vscode-textLink-foreground,#4daafc);border-color:currentColor}
 .crow .st-cancelled{opacity:.5}
+
+/* a document row and its delete button (shown on hover or keyboard focus) */
+.drowwrap{display:flex;align-items:center;gap:2px}.drowwrap .crow{flex:1;min-width:0}
+.cdel{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer;opacity:0}
+.drowwrap:hover .cdel,.cdel:focus-visible{opacity:.6}.cdel:hover{opacity:1;color:var(--vscode-errorForeground,#f48771);background:color-mix(in srgb,var(--vscode-errorForeground,#f48771) 12%,transparent)}
+.cdel:focus-visible{outline:1px solid var(--vscode-focusBorder,#3794ff)}
+@media (hover:none){.cdel{opacity:.6}}

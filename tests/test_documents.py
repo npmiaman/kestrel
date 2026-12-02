@@ -148,3 +148,28 @@ def test_a_draft_agreement_is_remade_under_its_number_with_a_new_fee(home):
     assert [x["number"] for x in d.records().list("Ishit")] == [g["number"]]
     with pytest.raises(ValueError, match="already a document numbered"):
         d.make_agreement("Ishit", **AGREEMENT, number=g["number"])  # without replace, a number is never reused
+
+
+def test_deleting_a_document_hides_it_keeps_the_pdf_in_trash_and_never_reuses_its_number(home):
+    d.set_billing(US)
+    a = d.make_invoice("Chitra", [{"description": "Pilot", "rate": 3000}], client_company="Chitra Co")
+    pdf = Path(a["path"])
+    assert d.preview(a["path"])
+    out = d.records().delete(a["id"])
+    assert not pdf.exists() and Path(out["trash"]).exists() and Path(out["trash"]).parent.name == ".trash"
+    assert not list(pdf.parent.joinpath(".previews").glob(f"{pdf.stem}-p*.png"))
+    assert d.records().get(a["id"]) is None and d.records().list("Chitra") == []
+    assert d.make_invoice("Chitra", [{"description": "Pilot", "rate": 3000}])["number"] == str(int(a["number"]) + 1)  # never reused
+    with pytest.raises(ValueError, match="no document"):
+        d.records().delete(a["id"])
+
+
+def test_the_app_deletes_a_document(home):
+    from kestrel.desktop import api_key, make_app
+    app = TestClient(make_app(), base_url="http://127.0.0.1")
+    h = {"X-API-Key": api_key()}
+    doc = app.post("/v1/documents/invoice", json={"client": "Chitra", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h).json()
+    r = app.delete(f"/v1/documents/{doc['id']}", headers=h)
+    assert r.status_code == 200 and r.json()["number"] == doc["number"]
+    assert app.get(f"/v1/documents/{doc['id']}", headers=h).status_code == 404 and app.get("/v1/documents", headers=h).json() == []
+    assert app.delete(f"/v1/documents/{doc['id']}", headers=h).status_code == 404

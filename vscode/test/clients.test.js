@@ -178,3 +178,13 @@ test("a document's preview tab shows its pages as images, says what's missing, a
   for (const id of ['in', 'out', 'pct', 'save', 'pdf', 'reveal']) assert.match(h, new RegExp(`id="${id}"`)); // zoom, Download PDF, Open PDF, Show in Finder
   assert.match(documentHtml({ file_name: 'x.pdf', missing: [] }, [], 'n'), /No preview: the PDF is missing/);
 });
+
+test('Kestrel speaks to the person and for their business, never about "the agency"', () => {
+  const v = lib.voicePrompt({ name: 'Aman', team: 'Pigeon', business: 'Pigeon' });
+  assert.match(v, /talking to: Aman, who runs Pigeon/);
+  assert.match(v, /"you"/);
+  assert.match(v, /Pigeon's agreement/);
+  assert.match(v, /Never call it "the agency"/);
+  assert.match(lib.voicePrompt(null), /the person who runs this business/);
+  assert.ok(!/the agency's/.test(lib.SCOPE_PROMPT) && !/the agency's/.test(lib.clientPrompt(null)));
+});

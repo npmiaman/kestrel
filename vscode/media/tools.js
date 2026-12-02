@@ -69,6 +69,7 @@
     agreement_create: ['clipboard', i => `Making an agreement with ${n(i.client)}`, 'write'],
     documents: ['list', i => `Listing ${i.kind ? `${n(i.kind)}s` : 'documents'}${i.client ? ` for ${n(i.client)}` : ''}`, 'read'],
     document_open: ['file', i => `Opening document ${n(i.id)}`, 'read'],
+    document_delete: ['ban', i => `Deleting document ${n(i.id)}`, 'write'],
     document_status: ['check', i => `Marking document ${n(i.id)} ${n(i.status)}`, 'write'],
     tracker_log: ['list', i => `Reading ${i.client ? `${n(i.client)}'s` : "this client's"} activity for the tracker`, 'read'],
     tracker_open: ['sheet', i => `Opening ${i.client ? `${n(i.client)}'s` : "this client's"} tracker`, 'read'],

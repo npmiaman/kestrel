@@ -103,7 +103,7 @@ class Records:
         return d
 
     def list(self, client: str = "", kind: str = "") -> list[dict]:
-        q, args = "SELECT * FROM documents WHERE 1=1", []
+        q, args = "SELECT * FROM documents WHERE status<>'deleted'", []
         if client:
             q += " AND lower(client)=lower(?)"; args.append(client)
         if kind:
@@ -113,8 +113,30 @@ class Records:
 
     def get(self, did: int) -> dict | None:
         with self.con() as c:
-            r = c.execute("SELECT * FROM documents WHERE id=?", (did,)).fetchone()
+            r = c.execute("SELECT * FROM documents WHERE id=? AND status<>'deleted'", (did,)).fetchone()
             return self.out(r) if r else None
+
+    def delete(self, did: int) -> dict:
+        """Take a document off the books: its PDF moves to documents/.trash/ (not erased) and its previews go. The record stays,
+        marked deleted and hidden everywhere, so its number is never handed out again."""
+        d = self.get(did)
+        if not d:
+            raise ValueError(f"no document {did}")
+        src = Path(d["path"])
+        trash = home() / "documents" / ".trash"
+        trash.mkdir(parents=True, exist_ok=True)
+        dest = trash / src.name
+        n = 1
+        while dest.exists():
+            dest = trash / f"{src.stem} ({n}){src.suffix}"
+            n += 1
+        if src.exists():
+            src.replace(dest)
+        for f in src.parent.joinpath(".previews").glob(f"{src.stem}-p*.png"):
+            f.unlink(missing_ok=True)
+        with self.con() as c:
+            c.execute("UPDATE documents SET status='deleted', path=? WHERE id=?", (str(dest), did))
+        return {"id": did, "number": d["number"], "kind": d["kind"], "client": d["client"], "trash": str(dest)}
 
     def set_status(self, did: int, status: str) -> dict:
         d = self.get(did)

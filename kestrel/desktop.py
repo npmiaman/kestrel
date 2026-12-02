@@ -641,7 +641,7 @@ def make_app() -> FastAPI:
         try:
             from . import documents
             with documents.records().con() as con:
-                return con.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+                return con.execute("SELECT COUNT(*) FROM documents WHERE status<>'deleted'").fetchone()[0]
         except Exception:
             return 0
 
@@ -758,6 +758,14 @@ def make_app() -> FastAPI:
             raise HTTPException(404, "no such document")
         return doc_out(d)
 
+    @app.delete("/v1/documents/{did}")
+    def v1_delete_document(did: int):
+        from . import documents
+        try:
+            return documents.records().delete(did)
+        except ValueError:
+            raise HTTPException(404, "no such document")
+
     @app.patch("/v1/documents/{did}")
     def v1_document_status(did: int, body: dict):
         from . import documents
@@ -765,6 +773,16 @@ def make_app() -> FastAPI:
             return doc_out(documents.records().set_status(did, str(body.get("status") or "")))
         except ValueError as e:
             raise BadInput(str(e))
+
+    # ---- who the chat is talking to: the signed-in person and their business (name and team only, nothing secret)
+    @app.get("/v1/whoami")
+    def v1_whoami():
+        from . import documents
+        c = client()
+        me = c.me()
+        tid = team(c)
+        tname = next((t.get("name") for t in me.get("teams") or [] if t.get("id") == tid), "") or ""
+        return {"name": me.get("name") or "", "team": tname, "business": documents.billing().get("name") or tname}
 
     # ---- the VS Code panel's chats, kept in ~/.kestrel-app/chats.db (see chats.py)
     @app.get("/v1/chats")
