@@ -235,9 +235,10 @@ def _invoice_font(pdf):
 def make_invoice(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
                  client_email: str = "", client_gstin: str = "", date: str | None = None, due_date: str | None = None,
                  due_days: int | None = None, processing_fee: float = 0, tax_rate: float | None = None, number: str = "",
-                 notes: str = "", period: str = "") -> dict:
-    """Make Pigeon's invoice PDF. items: [{description, quantity (default 1), rate}] (amount = quantity x rate). Returns the
-    record with `path` and `missing` (what the invoice needs and doesn't have)."""
+                 notes: str = "", period: str = "", currency: str = "", replace: bool = False) -> dict:
+    """Make Pigeon's invoice PDF. items: [{description, quantity (default 1), rate}] (amount = quantity x rate). currency: this
+    invoice's (e.g. "USD"), default ours. replace=True with a number remakes that invoice while it's still a draft (same
+    number, the old file goes). Returns the record with `path` and `missing` (what the invoice needs and doesn't have)."""
     from fpdf import FPDF
     if not str(client).strip():
         raise ValueError("an invoice needs the client's name")
@@ -252,7 +253,9 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
     if not lines:
         raise ValueError("an invoice needs at least one line: what it's for and the amount")
     b, missing = billing(), []
-    cur = str(b.get("currency") or "INR")
+    cur = (str(currency).strip() or str(b.get("currency") or "INR")).upper()
+    if not re.fullmatch(r"[A-Z]{3}", cur):
+        raise ValueError(f"currency is a 3-letter code like INR or USD, not {currency!r}")
     on = day(date)
     due = day(due_date) if due_date else on + dt.timedelta(days=int(b.get("payment_terms_days") if due_days is None else due_days))
     sub = round(sum(x["amount"] for x in lines), 2)
@@ -270,8 +273,14 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
     db = records()
     with db.lock, db.con() as c:
         num = str(number).strip() or db.next_invoice(c, int(b.get("invoice_start") or 1))
-        if c.execute("SELECT 1 FROM documents WHERE number=?", (num,)).fetchone():
-            raise ValueError(f"there is already a document numbered {num}")
+        old = c.execute("SELECT * FROM documents WHERE number=?", (num,)).fetchone()
+        if old and not (replace and old["kind"] == "invoice" and old["status"] == "draft"):
+            raise ValueError(f"there is already a document numbered {num}" + (" (only a draft invoice can be remade)" if replace else ""))
+        if old:  # remaking a draft: the old record and its file and previews go
+            c.execute("DELETE FROM documents WHERE id=?", (old["id"],))
+            op = Path(old["path"])
+            for f in [op, *op.parent.joinpath(".previews").glob(f"{op.stem}-p*.png")]:
+                f.unlink(missing_ok=True)
         pdf = FPDF(format="A4", unit="mm")
         pdf.set_auto_page_break(False)
         pdf.set_margins(14.5, 14, 16)

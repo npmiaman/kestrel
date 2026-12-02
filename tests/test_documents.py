@@ -121,3 +121,20 @@ def test_the_app_makes_lists_and_previews_documents(home):
     assert [x["kind"] for x in app.get("/v1/documents", headers=h).json()] == ["agreement", "invoice"]
     assert app.patch(f"/v1/documents/{doc['id']}", json={"status": "sent"}, headers=h).json()["status"] == "sent"
     assert app.get("/v1/documents/999", headers=h).status_code == 404
+
+
+def test_an_invoice_can_be_in_another_currency_and_a_draft_remade_under_its_number(home):
+    d.set_billing(US)
+    a = d.make_invoice("Ishit", [{"description": "Pigeon 6 Week Pilot", "rate": 40000}], client_company="Indic Roots")
+    first = Path(a["path"])
+    b = d.make_invoice("Ishit", [{"description": "Pigeon 6 Week Pilot", "rate": 100}], client_company="Indic Roots", currency="usd",
+                       number=a["number"], replace=True)
+    assert b["number"] == a["number"] and b["currency"] == "USD" and b["amount"] == 100
+    assert "USD 100.00" in text_of(b["path"]) and "INR" not in text_of(b["path"])
+    assert [x["number"] for x in d.records().list("Ishit")] == [a["number"]]  # one record, not two
+    assert Path(b["path"]).exists() and (first == Path(b["path"]) or not first.exists())
+    d.records().set_status(b["id"], "sent")
+    with pytest.raises(ValueError, match="only a draft invoice can be remade"):  # once it's sent, it stays as sent
+        d.make_invoice("Ishit", [{"description": "x", "rate": 1}], number=a["number"], replace=True)
+    with pytest.raises(ValueError, match="3-letter code"):
+        d.make_invoice("Ishit", [{"description": "x", "rate": 1}], currency="dollars")

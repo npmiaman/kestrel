@@ -907,17 +907,19 @@ def register(srv, backend: Backend) -> None:
     @tool
     def invoice_create(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
                        client_email: str = "", client_gstin: str = "", date: str = "", due_date: str = "", due_days: int | None = None,
-                       processing_fee: float = 0, tax_rate: float | None = None, number: str = "", notes: str = "") -> dict:
+                       processing_fee: float = 0, tax_rate: float | None = None, number: str = "", notes: str = "",
+                       currency: str = "", replace: bool = False) -> dict:
         """Make Pigeon's invoice (PDF, Pigeon's own layout) and open its preview for the person. items: [{"description",
         "quantity" (default 1), "rate"}], e.g. [{"description": "Pigeon 6 Week Pilot", "quantity": 1, "rate": 3000}].
         Billed to: client_company (the legal name, as they write it), client_phone, client_address. date / due_date:
         YYYY-MM-DD (default today, and due after our payment days). No tax line unless our tax rate or tax_rate says so.
-        Numbers run in order by themselves; pass number only to match an existing one. Ask for what you don't know;
-        anything still missing comes back in `missing`."""
+        Numbers run in order by themselves. currency: e.g. "USD" for this invoice (default ours, INR). To fix a draft, pass its
+        number with replace=True: it's remade under the same number. Ask for what you don't know; anything still missing comes
+        back in `missing`."""
         return b.invoice_create(client=client, items=items, client_company=client_company, client_phone=client_phone,
                                 client_address=client_address, client_email=client_email, client_gstin=client_gstin, date=date,
                                 due_date=due_date, due_days=due_days, processing_fee=processing_fee, tax_rate=tax_rate, number=number,
-                                notes=notes)
+                                notes=notes, currency=currency, replace=replace)
 
     @tool
     def agreement_create(client: str, start_date: str, n_dms: int, n_comments: int, n_posts: int, fee: str, n_weeks: int = 4,
