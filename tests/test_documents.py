@@ -239,3 +239,12 @@ def test_the_app_lists_restores_erases_and_empties_the_trash(app):
     assert app.get("/v1/documents/trash", headers=h).json() == [] and [d_["number"] for d_ in app.get("/v1/documents", headers=h).json()] == [x["number"]]
     w = mk()
     assert app.delete(f"/v1/documents/{w['id']}?forever=1", headers=h).json()["trash"] is None
+
+
+def test_a_document_moves_to_another_client_with_its_file(home):
+    d.set_billing(US)
+    a = d.make_invoice("Chitra", [{"description": "Pilot", "rate": 3000}], client_id=3)
+    moved = d.records().reassign(a["id"], "Titru", 2)
+    assert moved["client"] == "Titru" and moved["client_id"] == 2 and Path(moved["path"]).parent.name == "Titru"
+    assert Path(moved["path"]).exists() and not Path(a["path"]).exists()
+    assert [x["number"] for x in d.records().list(client_id=2)] == [a["number"]] and d.records().list(client_id=3) == []

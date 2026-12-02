@@ -152,6 +152,32 @@ class Records:
                     n += 1
         return n
 
+    def reassign(self, did: int, client: str, client_id: int) -> dict:
+        """Move a document to another client (e.g. two client records that were the same client): its record, and its PDF into
+        that client's folder. Works for trashed ones too."""
+        with self.con() as c:
+            r = c.execute("SELECT * FROM documents WHERE id=?", (did,)).fetchone()
+            if not r:
+                raise ValueError(f"no document {did}")
+            src = Path(r["path"])
+            dest = src
+            if src.parent.name != ".trash":
+                folder = home() / "documents" / slug(client)
+                folder.mkdir(parents=True, exist_ok=True)
+                dest, n = folder / src.name, 2
+                while dest.exists() and dest != src:
+                    dest = folder / f"{src.stem} ({n}){src.suffix}"
+                    n += 1
+                if src.exists() and dest != src:
+                    src.replace(dest)
+                for f in src.parent.joinpath(".previews").glob(f"{src.stem}-p*.png"):
+                    f.unlink(missing_ok=True)
+            data = json.loads(r["data"])
+            data["client"] = client
+            c.execute("UPDATE documents SET client=?, client_id=?, path=?, data=? WHERE id=?",
+                      (client, int(client_id), str(dest), json.dumps(data), did))
+        return self.get(did) or {"id": did, "client": client}
+
     def list(self, client: str = "", kind: str = "", client_id: int | None = None) -> list[dict]:
         q, args = "SELECT * FROM documents WHERE status<>'deleted'", []
         if client_id is not None:
