@@ -38,7 +38,7 @@ test('the extension host keeps the client list and tells the panels when it chan
     const f = new Fleet({ broadcastFleet() {}, broadcastClients() { told++; } });
     f.key = 'k';
     await f.poll();
-    assert.deepEqual(f.clients, [{ id: 1, name: 'Acme' }]); assert.equal(told, 1);
+    assert.deepEqual(f.clients, [{ id: 1, name: 'Acme', sheet_url: '' }]); assert.equal(told, 1);
     await f.poll();
     assert.equal(told, 1, 'nothing changed, nothing sent');
     clients = [...clients, { id: 2, name: 'Beta' }];
@@ -69,7 +69,7 @@ test('a panel can add a client: it is made in the app, and refusals come back as
     const f = new Fleet({ broadcastFleet() {}, broadcastClients() { told++; } });
     f.key = 'k';
     assert.deepEqual(await f.createClient('Acme'), { id: 1, name: 'Acme' });
-    assert.deepEqual(f.clients, [{ id: 1, name: 'Acme' }]); assert.ok(told >= 1, 'every panel hears about it');
+    assert.deepEqual(f.clients, [{ id: 1, name: 'Acme', sheet_url: '' }]); assert.ok(told >= 1, 'every panel hears about it');
     status = 403;
     await assert.rejects(f.createClient('Beta'), /Only owners and admins can add clients/);
     status = 409;
@@ -136,7 +136,7 @@ test('full access swaps the Kestrel-only scope for "do whatever is asked", and k
   const full = lib.scopePrompt(true), strict = lib.scopePrompt(false);
   assert.equal(strict, lib.SCOPE_PROMPT);
   assert.ok(!full.includes('Scope, strictly') && !full.includes('no access to the user') && full.includes('NOT limited to Kestrel'));
-  assert.ok(full.includes('Google Sheets tools') && full.includes('How to work:') && full.includes('shared_limits'));
+  assert.ok(full.includes('FORMAT IS LOCKED') && full.includes('DATA freely') && full.includes('How to work:') && full.includes('shared_limits'));
 });
 
 test('messages sent while Claude works queue up and go out one by one; stopping pauses the rest', () => {

@@ -344,3 +344,14 @@ def test_the_tracker_log_has_only_that_clients_work_with_the_text_and_username(a
     assert rows[0]["url"].endswith("/c9/") and rows[0]["title"] == "Best shampoo?"
     r = app.patch(f"/v1/clients/{acme['id']}", json={"sheet_url": "https://docs.google.com/spreadsheets/d/xyz"}, headers=h)
     assert r.status_code == 200 and r.json()["sheet_url"].endswith("/xyz")
+
+
+def test_the_tracker_lock_guards_the_same_template_kestrel_copies():
+    import re
+    from pathlib import Path
+    from kestrel import tracker
+    guard = (Path(__file__).resolve().parent.parent / "vscode" / "guard.js").read_text()
+    assert re.search(r"const TEMPLATE_ID = '([\w-]+)'", guard).group(1) == tracker.TEMPLATE_ID
+    for how in (tracker.make_how("Acme"), tracker.UPDATE_HOW):
+        assert "format" in how.lower()  # every how-to says the format stays as it is
+    assert "ID (" not in tracker.UPDATE_HOW and "Last checked" not in tracker.UPDATE_HOW  # the columns Ishit's sheet dropped

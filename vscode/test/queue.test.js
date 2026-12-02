@@ -30,7 +30,7 @@ const { Chat } = require('../extension.js');
 Module._load = load;
 
 function newChat() {
-  const hub = { store: { save() {} }, fleet: { activity: null, todos: [] }, titleChanged() {}, historyChanged() {} };
+  const hub = { store: { save() {} }, fleet: { activity: null, todos: [] }, titleChanged() {}, historyChanged() {}, guardCommand: () => 'true' };
   const chat = new Chat(hub, { id: 'c1', title: '', created: 0, updated: 0, cwd: dir, runDir: dir }, []);
   const seen = [];
   chat.views.add({ webview: { postMessage: m => seen.push(m) } });

@@ -16,6 +16,7 @@ const http = require('http');
 const cfg = () => vscode.workspace.getConfiguration('kestrel');
 const lib = require('./lib');
 const attach = require('./attach');
+const guard = require('./guard');
 const compose = require('./media/compose');
 const { SCOPE_PROMPT, MODE_PROMPT, MODES } = lib;
 
@@ -163,6 +164,7 @@ class Chat {
         '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
         '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
         '--setting-sources', 'local', '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
+    if (full) access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command: this.hub.guardCommand() }] }] } }));
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...access,
       '--system-prompt', lib.scopePrompt(full) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
       '--disable-slash-commands'];
@@ -458,7 +460,7 @@ class Fleet {
       next = { up: true, signin: false, running: live.length, noProxy: live.filter(p => !p.proxy_host).length };
       this.downSince = 0;
       try { // the agency's clients, for the composer's client picker
-        const cs = (await this.getJson('/v1/clients')).map(c => ({ id: c.id, name: c.name }));
+        const cs = (await this.getJson('/v1/clients')).map(c => ({ id: c.id, name: c.name, sheet_url: c.sheet_url || '' })); // sheet_url: for the tracker lock
         if (JSON.stringify(cs) !== JSON.stringify(this.clients)) { this.clients = cs; this.hub.broadcastClients?.(); }
       } catch {}
     } catch (e) {
@@ -532,6 +534,15 @@ class Hub {
   historyChanged() {
     clearTimeout(this.histTimer);
     this.histTimer = setTimeout(() => { for (const b of this.bindings) b.webview.postMessage(this.historyMsg(b)); }, 100);
+  }
+  // The tracker format lock (guard.js) runs as a hook on every MCP call a full-access chat makes. It reads the clients' tracker
+  // sheet ids from a file kept here, refreshed before each run; the template is locked even without it.
+  guardCommand() {
+    const file = path.join(this.context.globalStorageUri.fsPath, 'trackers.json');
+    const ids = (this.fleet.clients || []).map(c => (lib.sheetPreview(c.sheet_url) || {}).id).filter(Boolean);
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ ids, at: Date.now() })); } catch { /* the template is still guarded */ }
+    const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+    return `ELECTRON_RUN_AS_NODE=1 ${q(process.execPath)} ${q(path.join(__dirname, 'guard.js'))} ${q(file)}`;
   }
   uploadsDir() { const d = path.join(this.context.globalStorageUri.fsPath, 'uploads'); fs.mkdirSync(d, { recursive: true }); return d; }
   async pickFiles() {
