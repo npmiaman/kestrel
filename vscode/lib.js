@@ -130,4 +130,22 @@ function trackerToOpen(content) {
   return null;
 }
 
-module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };
+// Messages sent while Claude is still working wait here and go out one by one, in order, as each reply finishes. Stopping
+// Claude pauses the queue (you stopped it for a reason); Resume carries on. After a restart a leftover queue starts paused.
+class MessageQueue {
+  constructor(items = [], paused = false) { this.items = items; this.paused = paused && items.length > 0; this.seq = 0; }
+  add(msg) {
+    const item = { id: `q${Date.now().toString(36)}${(this.seq++).toString(36)}`, text: String(msg.text || ''), attachments: msg.attachments || [], web: !!msg.web };
+    this.items.push(item);
+    return item;
+  }
+  remove(id) { const n = this.items.length; this.items = this.items.filter(i => i.id !== id); if (!this.items.length) this.paused = false; return this.items.length !== n; }
+  pause() { this.paused = this.items.length > 0; }
+  resume() { this.paused = false; }
+  take() { return this.paused ? null : this.items.shift() || null; } // the next one to send, if any and not paused
+  view() {
+    return { type: 'queue', paused: this.paused, items: this.items.map(i => ({ id: i.id, text: i.text, files: i.attachments.length, web: i.web })) };
+  }
+}
+
+module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MessageQueue, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };

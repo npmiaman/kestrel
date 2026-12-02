@@ -39,6 +39,7 @@ Home shows Claude's to-do list (the team's recurring operations). Once a day, th
 - `+` still uploads from the computer, and `/` lists commands.
 - **Full access** (`kestrel.fullAccess`, on by default): the chat can do anything you ask, not just Kestrel work. It gets every Claude Code tool (shell, files, web), your own MCP servers and claude.ai connectors (Composio: Google Sheets, Drive, Gmail...), with no permission prompts, so it edits client trackers itself. Turn it off to keep the chat to Kestrel's tools.
 - **Tracker tabs are live**: the sheet updates as it changes (Google's own view-only sheet, not a cached preview); Refresh loads it fresh.
+- **Queue messages** while Claude works: type and press Enter, as many as you like. They wait above the box and go out one by one, in order, as each reply finishes; the X takes one out. With the box empty, the button stops Claude, and that pauses the queue until you press Resume.
 - **Drag and drop or paste** any file onto the chat: images, PDFs, Word, Excel, PowerPoint, OpenDocument, text, code. Claude reads images, PDFs and text as they are; Word/RTF/HTML (via `textutil` on macOS), Excel, PowerPoint and OpenDocument files get a text copy that Claude reads instead; HEIC/TIFF/BMP become PNG. Anything else goes along with a note that Claude can only see its name. Up to 30 MB each; pasted screenshots work too. Dropping onto a Kestrel tab in the editor area needs Shift held (that's VS Code); the sidebar view doesn't.
 
 ## Cards

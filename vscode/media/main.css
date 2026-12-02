@@ -392,3 +392,14 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .vt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
 .vbox img{display:block;max-width:100%;max-height:calc(88vh - 40px);object-fit:contain;margin:auto;background:repeating-conic-gradient(#8881 0 25%,transparent 0 50%) 0 0/16px 16px}
 @keyframes vfade{from{opacity:0}to{opacity:1}}
+
+/* messages queued while Claude works: a quiet list above the box */
+#queue{display:flex;flex-direction:column;gap:2px;margin:0 2px 6px;padding:6px 8px;border:1px solid var(--vscode-panel-border);border-radius:8px;background:color-mix(in srgb,var(--vscode-foreground,#ccc) 4%,transparent);font-size:12px}
+#queue[hidden]{display:none}
+.qh{display:flex;align-items:center;gap:8px;opacity:.75;font-size:11px;padding-bottom:2px}.qh span{flex:1}
+.ql{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--vscode-textLink-foreground);cursor:pointer;font:inherit;font-weight:600;padding:2px 4px}
+.qi{display:flex;align-items:center;gap:8px;min-height:24px}
+.qn{width:16px;text-align:center;opacity:.5;font-variant-numeric:tabular-nums}
+.qt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qf{display:inline-flex;align-items:center;gap:3px;opacity:.6;font-size:11px}
+.qx{opacity:.6}.qx:hover{opacity:1}

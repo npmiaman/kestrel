@@ -91,6 +91,18 @@ class Chat {
     this.log = log || [];
     this.views = new Set(); // Bindings currently showing this chat
     this.proc = null;
+    this.queue = new lib.MessageQueue(meta.queue || [], (meta.queue || []).length > 0); // a queue left from before a restart waits for Resume
+  }
+  queueChanged() {
+    this.meta.queue = this.queue.items; this.meta.queuePaused = this.queue.paused;
+    this.hub.store.save(this);
+    this.post(this.queue.view());
+  }
+  runNext() { // the next queued message, if Claude is free and the queue isn't paused
+    if (this.proc) return;
+    const n = this.queue.take();
+    this.queueChanged();
+    if (n) this.send(n.text, { attachments: n.attachments, web: n.web });
   }
   get id() { return this.meta.id; }
   get running() { return !!this.proc; }
@@ -104,7 +116,7 @@ class Chat {
   }
   state() { this.post(uiState(this.running)); }
 
-  stop() { if (this.proc) this.proc.kill('SIGINT'); }
+  stop() { if (this.proc) { this.stoppedByUser = true; this.proc.kill('SIGINT'); } }
 
   kestrelCmd() { return resolveKestrel(this.meta.cwd || workspaceDir()); }
   // Kestrel resolves its default profile folder from its working directory, so it keeps running in its project folder
@@ -118,7 +130,8 @@ class Chat {
   send(text, opts = {}) {
     text = (text || '').trim();
     const atts = (opts.attachments || []).filter(a => a && a.label);
-    if ((!text && !atts.length) || this.proc) return;
+    if (!text && !atts.length) return;
+    if (this.proc) { this.queue.add({ text, attachments: atts, web: opts.web }); this.queueChanged(); return; } // Claude is busy: it goes next
     if (!this.meta.title) { this.meta.title = (text || atts.map(a => a.label).join(', ')).replace(/\s+/g, ' ').slice(0, 80); this.hub.titleChanged(this); }
     this.emit({ type: 'user', text, attachments: atts.map(a => ({ kind: a.kind, label: a.label, path: a.path, read: a.read })), web: !!opts.web });
     let prompt = text;
@@ -188,6 +201,9 @@ class Chat {
       this.emit({ type: 'done', ms: Date.now() - this.turnT0, tokens: this.tok.done, thinking: this.tok.doneThink });
       this.hub.store.save(this, true);
       this.state(); this.hub.historyChanged();
+      if (this.stoppedByUser) this.queue.pause(); // stopped on purpose: hold the rest until Resume
+      this.stoppedByUser = false;
+      this.runNext();
     });
   }
 
@@ -262,6 +278,7 @@ class Binding {
     this.webview.postMessage({ type: 'chatInfo', id: chat.id, title: chat.meta.title || '' });
     for (const e of chat.log) this.webview.postMessage(e);
     this.webview.postMessage(uiState(chat.running));
+    this.webview.postMessage(chat.queue.view());
     this.webview.postMessage({ type: 'fleet', ...this.hub.fleet.state });
     this.webview.postMessage({ type: 'clients', clients: this.hub.fleet.clients });
     this.webview.postMessage({ type: 'client', client: chat.meta.client || null });
@@ -327,6 +344,8 @@ class Binding {
     }
     else if (m.type === 'pickContext') this.hub.pickContext().then(items => items.length && this.webview.postMessage({ type: 'attach', items }));
     else if (m.type === 'stop') chat?.stop();
+    else if (m.type === 'unqueue' && chat) { chat.queue.remove(String(m.id)); chat.queueChanged(); }
+    else if (m.type === 'resumeQueue' && chat) { chat.queue.resume(); chat.runNext(); }
     else if (m.type === 'new') this.bind(this.hub.newChat());
     else if (m.type === 'newTab') this.hub.openPanel(this.hub.newChat());
     else if (m.type === 'open') { const c = this.hub.getChat(m.id); if (c) this.bind(c); }

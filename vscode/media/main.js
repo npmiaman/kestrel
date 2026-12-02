@@ -70,7 +70,7 @@
       <div class="mfoot"><span id="mcount" class="dmut"></span><span class="sp"></span><button class="db" data-m="close">Cancel</button><button class="db pri" id="mgo">Add</button></div>
     </div></div>
     <div id="log"></div>
-    <footer><div class="box"><div id="atts"></div><textarea id="in" rows="1" placeholder="Ask Kestrel… @ for files and folders, @browser: to browse the web"></textarea>
+    <footer><div id="queue" hidden role="region" aria-label="Queued messages"></div><div class="box"><div id="atts"></div><textarea id="in" rows="1" placeholder="Ask Kestrel… @ for files and folders, @browser: to browse the web"></textarea>
       <div class="bar">
         <button class="ib" id="plus" title="Attach files, add context, browse the web">${PLUS_SVG}</button>
         <button class="ib" id="slash" title="Commands (type /)">${SLASH_SVG}</button>
@@ -322,7 +322,7 @@
     history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); },
     reset() { setWorking(false); turn = null; grp = null; openOpts = null; log.innerHTML = ''; cards = {}; cur = null; showEmpty(); },
     state(m) {
-      running = m.running; go.innerHTML = gl(running ? 'stop' : 'up', 14); go.classList.toggle('stop', running); go.title = running ? 'Stop' : 'Send'; if (running) mascot('working');
+      running = m.running; renderGo(); if (running) mascot('working');
       stale.hidden = m.v === UI_VERSION;
       ui = { mode: MODE_INFO[m.mode] ? m.mode : (m.allowSend ? 'sends' : 'drafts'), model: m.model || '' }; renderMode();
       if (!running) setWorking(false);
@@ -411,14 +411,36 @@
   window.addEventListener('message', e => handlers[e.data.type]?.(e.data));
 
   // --- input -------------------------------------------------------------------------------------------------------
+  // While Claude works, the button stops it if the box is empty, and queues what you typed if it isn't (Enter queues too).
+  const hasDraft = () => !!input.value.trim() || attachments.length > 0;
+  function renderGo() {
+    const stop = running && !hasDraft();
+    go.innerHTML = gl(stop ? 'stop' : 'up', 14); go.classList.toggle('stop', stop);
+    go.title = stop ? 'Stop' : running ? 'Queue: sends when Claude finishes' : 'Send';
+  }
   function submit() {
-    if (running) return vscode.postMessage({ type: 'stop' });
+    if (running && !hasDraft()) return vscode.postMessage({ type: 'stop' });
     const { text: t, web } = takeWeb(input.value); if (!t && !attachments.length) return;
     if (t.startsWith('/') && runSlash(t)) return;
     input.value = ''; input.style.height = 'auto'; closeAt();
     vscode.postMessage({ type: 'send', text: t, attachments, web });
-    attachments = []; renderAtts();
+    attachments = []; renderAtts(); renderGo();
   }
+  input.addEventListener('input', () => { if (running) renderGo(); });
+  const queueEl = document.getElementById('queue');
+  handlers.queue = m => {
+    const items = m.items || [];
+    queueEl.hidden = !items.length;
+    if (!items.length) { queueEl.innerHTML = ''; return; }
+    queueEl.innerHTML = `<div class="qh">${m.paused ? `<span>Paused · ${items.length} waiting</span><button class="ql" data-resume>${gl('play', 10)} Resume</button>`
+      : `<span>Queued · ${items.length === 1 ? 'sends' : 'send one by one'} when Claude finishes</span>`}</div>`
+      + items.map((q, i) => `<div class="qi"><span class="qn">${i + 1}</span><span class="qt">${esc(q.text || '(attachments only)')}</span>`
+        + `${q.files ? `<span class="qf">${gl('file', 10)}${q.files}</span>` : ''}<button class="ib qx" data-unq="${esc(q.id)}" title="Remove from queue" aria-label="Remove from queue">${gl('x', 10)}</button></div>`).join('');
+  };
+  queueEl.addEventListener('click', e => {
+    const x = e.target.closest('[data-unq]'); if (x) { vscode.postMessage({ type: 'unqueue', id: x.dataset.unq }); return; }
+    if (e.target.closest('[data-resume]')) vscode.postMessage({ type: 'resumeQueue' });
+  });
   go.onclick = submit;
   document.addEventListener('keydown', e => {
     if (!openOpts || running || input.value || e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
@@ -532,7 +554,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.15';
+  const UI_VERSION = '0.7.16';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -544,6 +566,7 @@
   function renderAtts() { // attachments only: web browsing is the inline @browser: token in the text box
     atts.innerHTML = attachments.map((a, i) => `<span class="att${a.kind === 'file' && a.read === null ? ' warn' : ''}${openable(a) ? ' open' : ''}"${a.note ? ` title="${esc(a.note)}"` : ''}${openAttrs(a)}>${a.kind === 'file' && isImage(a) ? gl('image') : attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
     atts.hidden = !atts.innerHTML;
+    if (running) renderGo();
   }
   atts.onclick = e => { const r = e.target.closest('[data-rm]'); if (!r) return; e.stopPropagation(); attachments.splice(+r.dataset.rm, 1); renderAtts(); input.focus(); };
   // Drag files in from Finder, the desktop or VS Code's Explorer, or paste a screenshot: they become attachments, like in Claude.

@@ -138,3 +138,19 @@ test('full access swaps the Kestrel-only scope for "do whatever is asked", and k
   assert.ok(!full.includes('Scope, strictly') && !full.includes('no access to the user') && full.includes('NOT limited to Kestrel'));
   assert.ok(full.includes('Google Sheets tools') && full.includes('How to work:') && full.includes('shared_limits'));
 });
+
+test('messages sent while Claude works queue up and go out one by one; stopping pauses the rest', () => {
+  const q = new lib.MessageQueue();
+  const a = q.add({ text: 'first' }), b = q.add({ text: 'second', attachments: [{ kind: 'file', label: 'x.png' }], web: true });
+  assert.deepEqual(q.view(), { type: 'queue', paused: false, items: [{ id: a.id, text: 'first', files: 0, web: false }, { id: b.id, text: 'second', files: 1, web: true }] });
+  assert.notEqual(a.id, b.id);
+  q.pause();
+  assert.equal(q.take(), null); // stopped: nothing goes until Resume
+  q.resume();
+  assert.equal(q.take().text, 'first');
+  assert.ok(q.remove(b.id) && !q.remove(b.id));
+  assert.equal(q.take(), null);
+  q.pause(); assert.equal(q.paused, false); // an empty queue is never "paused"
+  const left = new lib.MessageQueue([{ id: 'q1', text: 'from before the restart', attachments: [] }], true);
+  assert.equal(left.take(), null);
+});
