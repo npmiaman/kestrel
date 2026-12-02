@@ -3,7 +3,10 @@
 // validation, merges, the Overview's formulas and layout) unless Aman changes it himself. This runs as a PreToolUse hook on
 // every MCP call the chat makes and refuses the ones that would change a tracker's format.
 //
-// Run as a hook:  <node> guard.js <trackers.json>   (stdin: the hook's JSON; trackers.json: { "ids": [spreadsheet ids] })
+// It also holds the send lock (below): no email goes out unless the person's own latest message asks to send.
+//
+// Run as a hook:  <node> guard.js <trackers.json> <ask.json>   (stdin: the hook's JSON; trackers.json: { "ids": [spreadsheet ids] };
+// ask.json: { "text": what the person typed for this run })
 const fs = require('fs');
 
 const TEMPLATE_ID = '1wF2eXzf9feii7KsMesfmmP3r1WYCvoQhV9jtDJWj_NU'; // keep in step with kestrel/tracker.py
@@ -120,8 +123,33 @@ function checkCode(code) {
   return null;
 }
 
-// The hook's verdict for one tool call: null to let it run, or the reason it's refused.
-function check(toolName, input, trackerIds) {
+// ---- the send lock: an email goes out only when Aman's own latest message asks for that send (Aman, 2 Dec 2026) -------------
+// Covers Kestrel's email_send, Composio's Gmail/Outlook send, reply and forward tools (direct, multi-execute, the proxy, and code
+// in its workbench), and Gmail connectors. Writing drafts is never blocked; only the call that sends.
+const SEND_REASON = 'Blocked: emails only go out when Aman asks for that send himself (Aman\'s rule). His latest message doesn\'t ask '
+  + 'to send. Show him the email word for word (to, subject, body, attachments) and ask; send it only after he replies telling you to send it.';
+const MAIL_SEND = /(GMAIL|OUTLOOK)_\w*(SEND|REPLY|FORWARD)/;
+function sendsEmail(toolName, input) {
+  const name = String(toolName || ''), i = input || {};
+  if (/^mcp__kestrel__email_send$/.test(name)) return true;
+  const tool = name.split('__').pop();
+  if (/gmail|outlook/i.test(name) && /send|reply|forward/i.test(tool)) return true; // a Gmail or Outlook connector's own tools
+  if (!/composio/i.test(name)) return false;
+  if (/MULTI_EXECUTE/i.test(name)) return (i.tools || []).some(t => MAIL_SEND.test(String((t || {}).tool_slug || '').toUpperCase()));
+  if (/PROXY_EXECUTE/i.test(name)) return String(i.method || 'GET').toUpperCase() !== 'GET' && /\/(messages|drafts)\/send|sendMail|\/reply|\/forward/i.test(String(i.endpoint || ''));
+  if (/WORKBENCH|BASH/i.test(name)) { const c = String(i.code_to_execute || i.command || i.code || ''); return MAIL_SEND.test(c.toUpperCase()) || /(messages|drafts)\/send|sendMail/i.test(c); }
+  if (/EXECUTE/i.test(name)) return MAIL_SEND.test(String(i.tool_slug || '').toUpperCase());
+  return false;
+}
+// Does what Aman typed ask to send? "send it", "yes, send", "go ahead and send both": yes. "don't send yet", nothing about sending: no.
+function askedToSend(text) {
+  const t = String(text || '');
+  return /\bsend\b/i.test(t) && !/\b(don'?t|do not|never|not|no)\s+(\w+\s+)?send\b/i.test(t);
+}
+
+// The hook's verdict for one tool call: null to let it run, or the reason it's refused. ask: what the person typed for this run.
+function check(toolName, input, trackerIds, ask = '') {
+  if (sendsEmail(toolName, input) && !askedToSend(ask)) return SEND_REASON;
   const ids = [...new Set([TEMPLATE_ID, ...(trackerIds || [])])].filter(Boolean);
   const name = String(toolName || ''), inp = input || {};
   if (!/composio/i.test(name) || !idsIn(inp, ids).length) return null; // only calls that touch a tracker
@@ -135,7 +163,7 @@ function check(toolName, input, trackerIds) {
   return null;
 }
 
-module.exports = { TEMPLATE_ID, check, parseRange, dataWrite, checkSlug, checkHttp, checkCode, REASON };
+module.exports = { TEMPLATE_ID, check, parseRange, dataWrite, checkSlug, checkHttp, checkCode, REASON, SEND_REASON, sendsEmail, askedToSend };
 
 if (require.main === module) { // the hook: deny with a reason Claude reads, or say nothing and let the call run
   let raw = '';
@@ -143,9 +171,11 @@ if (require.main === module) { // the hook: deny with a reason Claude reads, or 
   process.stdin.on('end', () => {
     let ids = [];
     try { ids = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).ids || []; } catch { /* no list yet: the template is still guarded */ }
+    let ask = ''; // what the person typed for this run (written by the panel just before it starts); none: nothing may send
+    try { ask = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')).text || ''; } catch { /* sends stay locked */ }
     let ev = {};
     try { ev = JSON.parse(raw); } catch { process.exit(0); }
-    const why = check(ev.tool_name, ev.tool_input, ids);
+    const why = check(ev.tool_name, ev.tool_input, ids, ask);
     if (why) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }));
     process.exit(0);
   });

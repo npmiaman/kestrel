@@ -156,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     bks.add_argument("action", choices=["now", "status", "restore"])
     bks.add_argument("which", nargs="?", help="restore: 'live' or a daily date (YYYY-MM-DD)")
 
+    em = sub.add_parser("email", help="client emails from aman@trypigeon.in via Composio: key (save the Composio API key) | status")
+    em.add_argument("action", choices=["key", "status"])
+
     for name in ("register", "login"):
         x = sub.add_parser(name)
         x.add_argument("email")
@@ -333,6 +336,15 @@ def main(argv=None) -> None:
                 raise SystemExit("nothing changed")
             r = backup.restore(args.which)
             print(f"Restored {', '.join(r['restored'])} from {r['from']}. What was there before is in {r['set_aside']}.")
+        return
+    if args.cmd == "email":
+        from . import mailer
+        if args.action == "key":
+            import getpass
+            mailer.save_api_key(getpass.getpass("Composio API key (dashboard.composio.dev, Settings, API keys; hidden as you type): "))
+            print("Saved in the macOS Keychain as kestrel-composio.")
+        st = mailer.status()
+        print(f"Sending from {st['from']}: " + ("ready" if st["connected"] else st["problem"]))
         return
     if args.cmd == "fetch-browser":
         from camoufox.__main__ import cli

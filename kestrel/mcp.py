@@ -218,7 +218,47 @@ class Backend:
         return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is {where}; its number won't be reused."}
 
     def document_status(self, id: int, status: str) -> dict:
-        return self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
+        out = self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
+        if out["kind"] == "invoice" and out["status"] == "paid":
+            out["note"] += (f" {out['client']} has paid: ask the person \"Send {out['client']} the tracker email?\" and, only if they say "
+                            "yes, email_draft(client, 'tracker'), show it, and email_send once they say send.")
+        return out
+
+    # ---- emails to a client's point of contact (mailer.py), from aman@trypigeon.in through Composio
+    def client_contact(self, client: int | str | None = None, poc_name: str | None = None, poc_email: str | None = None) -> dict:
+        c = self._the_client(client)
+        upd = {k: str(v).strip() for k, v in (("poc_name", poc_name), ("poc_email", poc_email)) if v is not None}
+        if upd:
+            c = self._api("PATCH", f"/clients/{c['id']}", upd)
+        return {"client": c["name"], "poc_name": c.get("poc_name") or "", "poc_email": c.get("poc_email") or "",
+                "note": "Saved." if upd else "Their point of contact, who our emails go to."}
+
+    def _email(self, e: dict, note: str) -> dict:
+        return {k: e.get(k) for k in ("id", "client", "kind", "to_email", "to_name", "subject", "body", "documents", "status", "error")} | {"note": note}
+
+    def email_draft(self, client: int | str | None, kind: str) -> dict:
+        c = self._the_client(client)
+        e = self._api("POST", f"/clients/{c['id']}/emails", {"kind": kind})
+        files = f" with {len(e['documents'])} PDF(s) attached (the agreement and invoice)" if e["documents"] else ""
+        return self._email(e, f"Draft {e['id']}{files}. Show the person the whole email (to, subject, body) word for word and ask "
+                              "whether to send it (they reply \"send\"). Kestrel refuses email_send unless their latest message asks to send; email_edit if "
+                              "they want changes.")
+
+    def email_edit(self, id: int, subject: str | None = None, body: str | None = None) -> dict:
+        e = self._api("PATCH", f"/emails/{int(id)}", {k: v for k, v in (("subject", subject), ("body", body)) if v is not None})
+        return self._email(e, "Changed. Show the person the new version and ask again before sending.")
+
+    def email_send(self, id: int) -> dict:
+        if not self.send:
+            raise RuntimeError("This server was started with --no-send, so it can't send emails.")
+        e = self._api("POST", f"/emails/{int(id)}/send")
+        return self._email(e, f"Sent to {e['to_email']} from aman@trypigeon.in." + (" Its documents are marked sent." if e["documents"] else ""))
+
+    def emails(self, client: int | str | None = None) -> dict:
+        cid = self._the_client(client)["id"] if client not in (None, "") or self.client is not None else 0
+        rows = self._api("GET", "/emails" + (f"?client_id={cid}" if cid else ""))
+        return {"emails": [{k: r[k] for k in ("id", "client", "kind", "to_email", "subject", "status", "sent", "error")} for r in rows],
+                "note": f"{len(rows)} email(s), newest first."}
 
     def client_run(self, client: int | str | None = None, mode: str = "find", minutes: float | None = None, headless: bool = False) -> dict:
         """Start the agent on every session of one client: open the browsers that aren't open (as many as the running-browser limit
@@ -788,7 +828,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for the clients of the person you're talking to (their agency; speak to them as \"you\", their business as \"we\"/\"our\", never \"the agency\"). Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: every invoice and agreement belongs to one of the clients in clients(): pass their exact name. If the person names someone who isn't a client yet, ask whether to add them (client_add) first; never make a document for a non-client. Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: every invoice and agreement belongs to one of the clients in clients(): pass their exact name. If the person names someone who isn't a client yet, ask whether to add them (client_add) first; never make a document for a non-client. Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. EMAILS: two emails go to a client's point of contact (client_contact saves their name and email), from aman@trypigeon.in: 'welcome' (agreement and invoice attached) once both are made, and 'tracker' (the live tracker and Calendly link) after the invoice is paid. email_draft writes one; show it word for word and send it with email_send only after the person says so, every time. When an invoice is marked paid, ask whether to send that client the tracker email. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -977,6 +1017,33 @@ def register(srv, backend: Backend) -> None:
     def document_status(id: int, status: str) -> dict:
         """Mark a document: invoices draft / sent / paid / cancelled; agreements draft / sent / signed / cancelled."""
         return b.document_status(id, status)
+
+    @tool
+    def client_contact(client: str | None = None, poc_name: str | None = None, poc_email: str | None = None) -> dict:
+        """A client's point of contact, who our emails go to. Just client: read it. With poc_name / poc_email: save them."""
+        return b.client_contact(client, poc_name, poc_email)
+
+    @tool
+    def email_draft(client: str | None, kind: str) -> dict:
+        """Write one of the two client emails as a draft, from aman@trypigeon.in to the client's point of contact. kind "welcome":
+        the agreement and invoice attached, hoping to get started. kind "tracker": after they've paid, the live tracker link
+        (updated every 24 hours) and the Calendly link for the onboarding call. Nothing is sent: show the draft, then email_send."""
+        return b.email_draft(client, kind)
+
+    @tool
+    def email_edit(id: int, subject: str | None = None, body: str | None = None) -> dict:
+        """Change an unsent draft's subject or body (the person's wording, exactly)."""
+        return b.email_edit(id, subject, body)
+
+    @tool
+    def email_send(id: int) -> dict:
+        """Send a draft exactly as the person saw it. Only after they have read it and said to send it, every time."""
+        return b.email_send(id)
+
+    @tool
+    def emails(client: str | None = None) -> dict:
+        """Emails written and sent to clients, newest first, optionally for one client."""
+        return b.emails(client)
 
     @tool
     def tracker_open(client: str | None = None) -> dict:

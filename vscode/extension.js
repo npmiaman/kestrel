@@ -234,7 +234,9 @@ class Chat {
         '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
         '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
         '--setting-sources', 'local', '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
-    if (full) access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command: this.hub.guardCommand() }] }] } }));
+    // The guard (guard.js) runs on every MCP call in both modes: the tracker format lock, and the send lock, which lets an email go
+    // only when what the person typed for this run asks to send. Their words alone go in the file, never the attachments.
+    access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command: this.hub.guardCommand(this.meta.id, text) }] }] } }));
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...access,
       '--system-prompt', lib.scopePrompt(full) + '\n' + lib.voicePrompt(this.hub.fleet.me) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
       '--disable-slash-commands'];
@@ -443,6 +445,8 @@ class Binding {
     }, e => this.webview.postMessage({ type: 'backups', error: `The backup didn't finish: ${e.message || e}` }));
     else if (m.type === 'revealBackups') this.hub.fleet.request('POST', '/v1/backups/reveal').catch(() => {});
     else if (m.type === 'trashAction') this.hub.trashAction(String(m.op), Number(m.id));
+    else if (m.type === 'clientContact') this.hub.editContact(Number(m.cid));
+    else if (m.type === 'clientEmail') this.hub.emailClient(Number(m.cid));
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
     });
@@ -629,14 +633,17 @@ class Hub {
     clearTimeout(this.histTimer);
     this.histTimer = setTimeout(() => { for (const b of this.bindings) b.webview.postMessage(this.historyMsg(b)); }, 100);
   }
-  // The tracker format lock (guard.js) runs as a hook on every MCP call a full-access chat makes. It reads the clients' tracker
-  // sheet ids from a file kept here, refreshed before each run; the template is locked even without it.
-  guardCommand() {
+  // The guard (guard.js) runs as a hook on every MCP call a chat makes. The tracker format lock reads the clients' tracker sheet
+  // ids from a file kept here, refreshed before each run (the template is locked even without it). The send lock reads what the
+  // person typed for this run from asks/<chat id>.json, written here just before the run starts.
+  guardCommand(chatId, typed) {
     const file = path.join(this.context.globalStorageUri.fsPath, 'trackers.json');
+    const ask = path.join(this.context.globalStorageUri.fsPath, 'asks', `${String(chatId || 'chat').replace(/[^\w-]/g, '_')}.json`);
+    try { fs.mkdirSync(path.dirname(ask), { recursive: true }); fs.writeFileSync(ask, JSON.stringify({ text: String(typed || ''), at: Date.now() })); } catch { /* no file: sends stay locked */ }
     const ids = (this.fleet.clients || []).map(c => (lib.sheetPreview(c.sheet_url) || {}).id).filter(Boolean);
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ ids, at: Date.now() })); } catch { /* the template is still guarded */ }
     const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
-    return `ELECTRON_RUN_AS_NODE=1 ${q(process.execPath)} ${q(path.join(__dirname, 'guard.js'))} ${q(file)}`;
+    return `ELECTRON_RUN_AS_NODE=1 ${q(process.execPath)} ${q(path.join(__dirname, 'guard.js'))} ${q(file)} ${q(ask)}`;
   }
   uploadsDir() { const d = path.join(this.context.globalStorageUri.fsPath, 'uploads'); fs.mkdirSync(d, { recursive: true }); return d; }
   async pickFiles() {
@@ -779,6 +786,44 @@ class Hub {
     for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
     vscode.window.setStatusBarMessage(`Deleted ${what}`, 4000);
     return true;
+  }
+  // A client's point of contact (who our emails go to): two input boxes, saved on the client.
+  async editContact(cid) {
+    let c;
+    try { c = (await this.fleet.getJson('/v1/clients')).find(x => x.id === cid); } catch (e) { vscode.window.showWarningMessage(`Couldn't load the client: ${e.message || e}`); return; }
+    if (!c) return;
+    const name = await vscode.window.showInputBox({ title: `${c.name}'s point of contact`, prompt: 'Their name', value: c.poc_name || '', ignoreFocusOut: true });
+    if (name === undefined) return;
+    const email = await vscode.window.showInputBox({ title: `${c.name}'s point of contact`, prompt: 'Their email', value: c.poc_email || '', ignoreFocusOut: true,
+      validateInput: v => (!v.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim()) ? null : "That isn't an email address") });
+    if (email === undefined) return;
+    try { await this.fleet.request('PATCH', `/v1/clients/${cid}`, { poc_name: name.trim(), poc_email: email.trim() }); }
+    catch (e) { vscode.window.showErrorMessage(`Couldn't save the contact: ${e.message || e}`); return; }
+    for (const b of this.bindings) b.onMessage({ type: 'dashboard' });
+  }
+  // Email a client's point of contact: pick which email, read the whole thing, and only "Send" sends it (from aman@trypigeon.in).
+  async emailClient(cid) {
+    let c;
+    try { c = (await this.fleet.getJson('/v1/clients')).find(x => x.id === cid); } catch (e) { vscode.window.showWarningMessage(`Couldn't load the client: ${e.message || e}`); return; }
+    if (!c) return;
+    const pick = await vscode.window.showQuickPick([
+      { label: 'Agreement and invoice', description: 'the first email: both PDFs attached', kind: 'welcome' },
+      { label: 'Tracker link', description: 'after they pay: the live tracker and a time for the onboarding call', kind: 'tracker' },
+    ], { title: `Email ${c.name}${c.poc_name ? ` (${c.poc_name})` : ''}`, placeHolder: 'Which email?' });
+    if (!pick) return;
+    let e;
+    try { e = await this.fleet.request('POST', `/v1/clients/${cid}/emails`, { kind: pick.kind }); }
+    catch (x) { vscode.window.showWarningMessage(String(x.message || x)); return; }
+    const att = e.documents.length ? 'Attached: the agreement and invoice (PDF)\n' : '';
+    const go = await vscode.window.showInformationMessage(`Send this to ${e.to_name} <${e.to_email}>?`,
+      { modal: true, detail: `From: aman@trypigeon.in\nSubject: ${e.subject}\n${att}\n${e.body}` }, 'Send');
+    if (go !== 'Send') { vscode.window.setStatusBarMessage('Not sent', 4000); return; }
+    try {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Sending to ${e.to_email}...` },
+        () => this.fleet.request('POST', `/v1/emails/${e.id}/send`, undefined, 180000));
+    } catch (x) { vscode.window.showErrorMessage(String(x.message || x)); return; }
+    vscode.window.showInformationMessage(`Sent to ${e.to_name} (${e.to_email}).`);
+    for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
   }
   // The trash: restore a document to its client's folder, erase one for good, or empty it (both erasing ones ask first).
   async trashAction(op, id) {

@@ -161,6 +161,8 @@ class ClientEdit(BaseModel):
     name: Optional[str] = None
     notes: Optional[str] = None
     sheet_url: Optional[str] = None
+    poc_name: Optional[str] = None
+    poc_email: Optional[str] = None
 
 
 NEEDS_PROXY = "Every browser session for a client needs its own proxy, so the client's accounts never share your IP."
@@ -680,7 +682,7 @@ def make_app() -> FastAPI:
         for cl in c.clients(tid):
             mine = [session(p) for p in ps if p.get("client_id") == cl["id"]]
             clients.append({"id": cl["id"], "name": cl["name"], "notes": cl.get("notes") or "", "has_setup": bool(cl.get("setup_version")),
-                            "sheet_url": cl.get("sheet_url") or "",
+                            "sheet_url": cl.get("sheet_url") or "", "poc_name": cl.get("poc_name") or "", "poc_email": cl.get("poc_email") or "",
                             "sessions": mine, "open": sum(s["open_here"] for s in mine), "working": sum(bool(s["doing"]) for s in mine),
                             "today": {k: sum(s["today"][k] for s in mine) for k in ("dms", "comments", "posts", "replies")}})
         lim, used = summary.get("limits") or {}, summary.get("last_24h") or {}
@@ -895,6 +897,50 @@ def make_app() -> FastAPI:
     @app.patch("/v1/clients/{cid}")
     def v1_edit_client(cid: int, body: ClientEdit):  # Claude saving a client's tracker sheet link
         return client().patch_client(cid, **{k: v for k, v in body.model_dump().items() if v is not None})
+
+    # ---- emails to a client's point of contact (mailer.py): always a draft first, sent only when the person says so
+    def the_client(cid: int) -> dict:
+        c = client()
+        hit = [x for x in c.clients(team(c)) if x["id"] == cid]
+        if not hit:
+            raise HTTPException(404, "no such client")
+        return hit[0]
+
+    @app.get("/v1/email/status")
+    def v1_email_status():
+        from . import mailer
+        return mailer.status()
+
+    @app.get("/v1/emails")
+    def v1_emails(client_id: int = 0):
+        from . import mailer
+        return mailer.history(client_id or None)
+
+    @app.post("/v1/clients/{cid}/emails")
+    def v1_email_draft(cid: int, body: dict):
+        from . import mailer
+        try:
+            return mailer.draft(the_client(cid), str(body.get("kind") or ""))
+        except ValueError as e:
+            raise BadInput(str(e))
+
+    @app.patch("/v1/emails/{eid}")
+    def v1_email_edit(eid: int, body: dict):
+        from . import mailer
+        try:
+            return mailer.edit(eid, body.get("subject"), body.get("body"))
+        except ValueError as e:
+            raise BadInput(str(e))
+
+    @app.post("/v1/emails/{eid}/send")
+    def v1_email_send(eid: int):
+        from . import mailer
+        try:
+            return mailer.send(eid)
+        except ValueError as e:
+            raise BadInput(str(e))
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
 
     @app.get("/v1/clients/{cid}/log")
     def v1_client_log(cid: int, days: float = 8):

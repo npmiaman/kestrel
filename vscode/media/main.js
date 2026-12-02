@@ -4,6 +4,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
   const GL = {
+    user: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.8-2.6 2.7-4 5-4s4.2 1.4 5 4"/>',
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
@@ -558,7 +559,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.27';
+  const UI_VERSION = '0.7.28';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -837,6 +838,7 @@
         <div class="dctop"><button class="dct" data-act="toggle" data-cid="${c.id}" aria-expanded="${open}">${gl('briefcase', 14)}<b>${esc(c.name)}</b>
           <span class="dpill ${stTone}">${stTone === 'live' ? gl('pulse', 10) : ''}${esc(stText)}</span><span class="sp"></span><span class="dchev${open ? ' dopen' : ''}">${gl('chev', 11)}</span></button></div>
         ${c.notes ? `<div class="dnote">${esc(c.notes)}</div>` : ''}
+        ${c.poc_name || c.poc_email ? `<div class="dmeta">${gl('user', 11)} ${esc([c.poc_name, c.poc_email].filter(Boolean).join(' · '))}</div>` : ''}
         ${ready ? `<div class="dmeta">${esc(meta)}</div>` : `<div class="dsteps">${[
           [c.sessions.length > 0, c.sessions.length ? plural(c.sessions.length, 'browser') : 'Add proxies', 'add', 'Add proxies'],
           [!!c.has_setup, c.has_setup ? 'Product added' : 'Add what they sell', 'setup', 'Add product'],
@@ -850,7 +852,9 @@
         <div class="dacts">${ready ? `<button class="db pri" data-act="run" data-cid="${c.id}">${gl('play', 11)} Start</button>` : ''}
           ${c.sessions.length ? `<button class="db" data-act="add" data-cid="${c.id}">${gl('plus', 11)} Add proxies</button>` : ''}
           <button class="db" data-act="chat" data-cid="${c.id}">${gl('chat', 12)} Chat</button>
-          ${c.sheet_url ? `<button class="db" data-act="sheet" data-cid="${c.id}" title="See ${esc(c.name)}'s tracker sheet">${gl('sheet', 12)} Tracker</button>` : ''}</div>
+          ${c.sheet_url ? `<button class="db" data-act="sheet" data-cid="${c.id}" title="See ${esc(c.name)}'s tracker sheet">${gl('sheet', 12)} Tracker</button>` : ''}
+          ${c.poc_email ? `<button class="db" data-act="email" data-cid="${c.id}" title="Email ${esc(c.poc_name || c.name)}">${gl('mail', 12)} Email</button>` : ''}
+          <button class="db" data-act="contact" data-cid="${c.id}" title="Who our emails to ${esc(c.name)} go to">${gl('user', 12)} ${c.poc_email ? 'Contact' : 'Add contact'}</button></div>
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>No client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
@@ -1082,6 +1086,8 @@
     else if (act === 'allChats') { setView('agent'); openHist(); }
     else if (act === 'newChat') { vscode.postMessage({ type: 'new' }); setView('agent'); input.focus(); }
     else if (act === 'sheet' && c) vscode.postMessage({ type: 'openSheet', name: c.name, url: c.sheet_url });
+    else if (act === 'contact' && c) vscode.postMessage({ type: 'clientContact', cid: c.id });
+    else if (act === 'email' && c) vscode.postMessage({ type: 'clientEmail', cid: c.id });
     else if (act === 'todoGroup') { const g = b.dataset.g; if (b.getAttribute('aria-expanded') === 'true') { todoOpen.delete(g); todoShut.add(g); } else { todoShut.delete(g); todoOpen.add(g); } renderDash(); }
     else if (act === 'todoAdd') { todoAdding = true; renderDash(); const i = document.getElementById('todoNew'); if (i) i.focus(); }
     else if (act === 'todoSave') { const i = document.getElementById('todoNew'); const title = i ? i.value.trim() : ''; if (title) { vscode.postMessage({ type: 'todo', op: 'add', title }); todoAdding = false; } }

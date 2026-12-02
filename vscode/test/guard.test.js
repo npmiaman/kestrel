@@ -100,3 +100,43 @@ test('as a hook: a refused call comes back as a deny with the reason; anything e
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /locked format/);
   assert.equal(run({ tool_name: MULTI, tool_input: { tools: [{ tool_slug: 'GOOGLESHEETS_VALUES_UPDATE', arguments: { spreadsheet_id: T, range: 'Comments!J3' } }] } }), '');
 });
+
+// ---- the send lock: an email goes out only when the person's own latest message asks to send it
+test('emails go out only when the latest message asks to send', () => {
+  const SEND = 'mcp__kestrel__email_send';
+  const sent = (name, input, ask) => G.check(name, input, [T], ask);
+  assert.equal(sent(SEND, { id: 3 }, 'Write Ishit the welcome email'), G.SEND_REASON);
+  assert.equal(sent(SEND, { id: 3 }, ''), G.SEND_REASON);
+  assert.equal(sent(SEND, { id: 3 }, "looks good but don't send yet"), G.SEND_REASON);
+  assert.equal(sent(SEND, { id: 3 }, 'do not send it'), G.SEND_REASON);
+  ok(sent(SEND, { id: 3 }, 'Send it'));
+  ok(sent(SEND, { id: 3 }, 'yes, go ahead and send both'));
+  // drafting and everything else is never held back by it
+  ok(sent('mcp__kestrel__email_draft', { client: 'Ishit', kind: 'welcome' }, 'write it'));
+  ok(sent('mcp__kestrel__send_lead', { id: 1 }, 'go'));
+  // every other way to send mail is locked too
+  const gmail = [
+    [MULTI, { tools: [{ tool_slug: 'GMAIL_SEND_EMAIL', arguments: { recipient_email: 'a@b.co' } }] }],
+    [MULTI, { tools: [{ tool_slug: 'GMAIL_REPLY_TO_THREAD', arguments: {} }] }],
+    ['mcp__claude_ai_Composio__COMPOSIO_EXECUTE_TOOL', { tool_slug: 'OUTLOOK_SEND_EMAIL', arguments: {} }],
+    [PROXY, { toolkit_slug: 'gmail', method: 'POST', endpoint: '/gmail/v1/users/me/messages/send', body: { raw: 'x' } }],
+    [BENCH, { code_to_execute: 'run_composio_tool("GMAIL_SEND_EMAIL", {"recipient_email": "a@b.co"})' }],
+    ['mcp__claude_ai_Gmail__send_message', { to: 'a@b.co' }],
+  ];
+  for (const [n, i] of gmail) { assert.equal(sent(n, i, 'draft it for me'), G.SEND_REASON, n); ok(sent(n, i, 'send it')); }
+  ok(sent(MULTI, { tools: [{ tool_slug: 'GMAIL_CREATE_EMAIL_DRAFT', arguments: {} }] }, 'draft it'));
+  ok(sent(PROXY, { toolkit_slug: 'gmail', method: 'GET', endpoint: '/gmail/v1/users/me/profile' }, 'who am i'));
+});
+
+test('as a hook: the send lock reads what the person typed from the ask file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kestrel-guard-'));
+  const ids = path.join(dir, 'trackers.json'), ask = path.join(dir, 'ask.json');
+  fs.writeFileSync(ids, JSON.stringify({ ids: [T] }));
+  const run = (ev, files) => cp.execFileSync(process.execPath, [path.join(__dirname, '..', 'guard.js'), ...files], { input: JSON.stringify(ev), encoding: 'utf8' });
+  const ev = { tool_name: 'mcp__kestrel__email_send', tool_input: { id: 1 } };
+  fs.writeFileSync(ask, JSON.stringify({ text: 'Write the tracker email for Titru' }));
+  assert.equal(JSON.parse(run(ev, [ids, ask])).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(JSON.parse(run(ev, [ids])).hookSpecificOutput.permissionDecision, 'deny'); // no ask file: locked
+  fs.writeFileSync(ask, JSON.stringify({ text: 'Send it' }));
+  assert.equal(run(ev, [ids, ask]), '');
+});

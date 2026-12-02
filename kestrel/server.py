@@ -84,6 +84,8 @@ class ClientPatch(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=80)
     notes: Optional[str] = Field(default=None, max_length=2000)
     sheet_url: Optional[str] = Field(default=None, max_length=500)  # the client's Google Sheet tracker; "" clears it
+    poc_name: Optional[str] = Field(default=None, max_length=120)  # the client's point of contact: who our emails go to
+    poc_email: Optional[str] = Field(default=None, max_length=254)
 
 
 class ProfileIn(BaseModel):
@@ -573,7 +575,7 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
 
     # ------------------------------------------------------------ clients
     # Every member sees the team's clients (to file their own sessions under one); owners and admins create, rename and delete them.
-    CCOLS = "id, team_id, name, notes, created, setup_version, sheet_url"
+    CCOLS = "id, team_id, name, notes, created, setup_version, sheet_url, poc_name, poc_email"
 
     def client_row(con, cid: int, user: dict, *roles: str):
         c = con.execute(f"SELECT {CCOLS} FROM clients WHERE id=?", (cid,)).fetchone()
@@ -629,6 +631,13 @@ def create_app(data_dir: str | Path | None = None, open_signup: Optional[bool] =
                 if url and not url.startswith(tracker.SHEET_PREFIX):
                     raise HTTPException(400, f"the tracker must be a Google Sheet link ({tracker.SHEET_PREFIX}...)")
                 sets.append("sheet_url=?"); vals.append(url)
+            if body.poc_name is not None:
+                sets.append("poc_name=?"); vals.append(body.poc_name.strip())
+            if body.poc_email is not None:
+                em = body.poc_email.strip()
+                if em and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", em):
+                    raise HTTPException(400, f"{em!r} isn't an email address")
+                sets.append("poc_email=?"); vals.append(em)
             if sets:
                 con.execute(f"UPDATE clients SET {','.join(sets)} WHERE id=?", (*vals, cid))
                 audit(con, c["team_id"], user["id"], "client.edited", None, body.name.strip() if body.name else c["name"])
