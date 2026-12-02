@@ -175,6 +175,6 @@ test("a document's preview tab shows its pages as images, says what's missing, a
   assert.match(h, /Missing: our GSTIN/);
   assert.match(h, /img-src data:;/);
   assert.match(h, /Invoice_PGN-2026-001_Acme_2026-12-02\.pdf/);
-  for (const id of ['in', 'out', 'pct']) assert.match(h, new RegExp(`id="${id}"`)); // zoom: out, fit / percentage, in
+  for (const id of ['in', 'out', 'pct', 'save', 'pdf', 'reveal']) assert.match(h, new RegExp(`id="${id}"`)); // zoom, Download PDF, Open PDF, Show in Finder
   assert.match(documentHtml({ file_name: 'x.pdf', missing: [] }, [], 'n'), /No preview: the PDF is missing/);
 });

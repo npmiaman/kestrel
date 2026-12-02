@@ -1,0 +1,58 @@
+// Download PDF: a Save dialog that starts in Downloads with the document's own name, and a copy (the original stays put).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+const said = [];
+let answer = null, lastDialog = null;
+const vscodeStub = {
+  workspace: { getConfiguration: () => ({ get: () => undefined }), workspaceFolders: [] },
+  window: {
+    showSaveDialog: async o => { lastDialog = o; return answer; },
+    showInformationMessage: async (m) => { said.push(['info', m]); return undefined; },
+    showWarningMessage: async (m) => { said.push(['warn', m]); },
+    showErrorMessage: async (m) => { said.push(['error', m]); },
+  },
+  commands: { executeCommand() {} }, env: { openExternal() {} },
+  Uri: { file: p => ({ fsPath: p }) }, ConfigurationTarget: {},
+};
+const load = Module._load;
+Module._load = function (req, ...a) { return req === 'vscode' ? vscodeStub : load.call(this, req, ...a); };
+const { Hub } = require('../extension.js');
+Module._load = load;
+const download = d => Hub.prototype.downloadPdf.call({}, d);
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kestrel-dl-'));
+const pdf = path.join(dir, 'Invoice_INV-2026-001_Chitra_2026-12-02.pdf');
+fs.writeFileSync(pdf, '%PDF-1.4 test');
+const doc = { pdf, file_name: path.basename(pdf) };
+
+test('the dialog starts in Downloads with the document\'s own name, and the PDF is copied there', async () => {
+  const dest = path.join(dir, 'out', 'copy.pdf');
+  fs.mkdirSync(path.dirname(dest));
+  answer = { fsPath: dest };
+  await download(doc);
+  assert.equal(path.basename(lastDialog.defaultUri.fsPath), 'Invoice_INV-2026-001_Chitra_2026-12-02.pdf');
+  assert.ok(lastDialog.defaultUri.fsPath.includes(path.join(os.homedir(), 'Downloads')) || lastDialog.defaultUri.fsPath.startsWith(os.homedir()));
+  assert.deepEqual(lastDialog.filters, { PDF: ['pdf'] });
+  assert.equal(fs.readFileSync(dest, 'utf8'), '%PDF-1.4 test');
+  assert.ok(fs.existsSync(pdf)); // the original stays where Kestrel keeps it
+  assert.deepEqual(said.pop(), ['info', 'Downloaded copy.pdf.']);
+});
+
+test('a name typed without .pdf still saves as a PDF; Cancel does nothing', async () => {
+  answer = { fsPath: path.join(dir, 'for-chitra') };
+  await download(doc);
+  assert.ok(fs.existsSync(path.join(dir, 'for-chitra.pdf')));
+  said.length = 0; answer = undefined;
+  await download(doc);
+  assert.deepEqual(said, []);
+});
+
+test('a PDF that is gone says so instead of failing quietly', async () => {
+  await download({ pdf: path.join(dir, 'gone.pdf'), file_name: 'gone.pdf' });
+  assert.match(said.pop()[1], /isn't on this computer any more/);
+});

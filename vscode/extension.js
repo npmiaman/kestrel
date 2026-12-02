@@ -745,9 +745,24 @@ class Hub {
     panel.webview.onDidReceiveMessage(m => {
       if (m.type === 'openPdf') vscode.env.openExternal(vscode.Uri.file(d.pdf));
       else if (m.type === 'reveal') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf));
+      else if (m.type === 'savePdf') this.downloadPdf(d);
     });
     panel.onDidDispose(() => this.docs.delete(d.pdf));
     this.docs.set(d.pdf, panel);
+  }
+  // Download PDF: a Save dialog that starts in Downloads with the document's own name; the copy keeps the original untouched.
+  async downloadPdf(d) {
+    const name = d.file_name || path.basename(d.pdf);
+    if (!fs.existsSync(d.pdf)) { vscode.window.showWarningMessage(`${name} isn't on this computer any more. Ask Kestrel to make it again.`); return; }
+    const downloads = path.join(os.homedir(), 'Downloads');
+    const to = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(fs.existsSync(downloads) ? downloads : os.homedir(), name)),
+      filters: { PDF: ['pdf'] }, saveLabel: 'Download', title: `Download ${name}` });
+    if (!to) return;
+    const dest = to.fsPath.toLowerCase().endsWith('.pdf') ? to.fsPath : to.fsPath + '.pdf';
+    try { fs.copyFileSync(d.pdf, dest); } catch (e) { vscode.window.showErrorMessage(`Couldn't save ${name}: ${e.message}`); return; }
+    const pick = await vscode.window.showInformationMessage(`Downloaded ${path.basename(dest)}.`, 'Show in Finder', 'Open');
+    if (pick === 'Show in Finder') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(dest));
+    else if (pick === 'Open') vscode.env.openExternal(vscode.Uri.file(dest));
   }
   openPanel(chat, opts = {}) {
     // New sessions open as another tab next to the existing Kestrel tabs; only the first one opens beside the editor.
@@ -776,6 +791,7 @@ body{display:flex;flex-direction:column}
 .bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}.bar .st{opacity:.65;white-space:nowrap}.sp{flex:1}
 button{display:inline-flex;align-items:center;gap:6px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:4px 10px;font:inherit;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+button.pri{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}button.pri:hover{background:var(--vscode-button-hoverBackground)}
 .zoom{display:inline-flex;align-items:center;gap:2px}.zoom button{padding:4px 8px;min-width:28px;justify-content:center}
 #pct{min-width:52px;justify-content:center;font-variant-numeric:tabular-nums}
 .miss{margin:10px 12px 0;padding:8px 12px;border-radius:6px;border:1px solid var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
@@ -785,12 +801,14 @@ button:hover{background:var(--vscode-button-secondaryHoverBackground)}
 .none{padding:40px;text-align:center;opacity:.7}</style></head><body>
 <div class="bar"><b>${e(d.file_name || d.number)}</b><span class="st">${e([d.kind, d.status, pages.length ? `${pages.length} page${pages.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span><div class="sp"></div>
 <span class="zoom" role="group" aria-label="Zoom"><button id="out" title="Zoom out (Ctrl/Cmd -)" aria-label="Zoom out">${ico('<path d="M3.5 8h9"/>')}</button><button id="pct" title="Back to fit (Ctrl/Cmd 0)">Fit</button><button id="in" title="Zoom in (Ctrl/Cmd +)" aria-label="Zoom in">${ico('<path d="M3.5 8h9M8 3.5v9"/>')}</button></span>
+<button id="save" class="pri" title="Save a copy of the PDF (to Downloads, or anywhere you choose)">${ico('<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7"/><path d="M2.5 11v2.5h11V11"/>')}Download PDF</button>
 <button id="pdf">${ico('<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>')}Open PDF</button>
 <button id="reveal">${ico('<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>')}Show in Finder</button></div>${miss}
 <div id="view"><div class="pages">${imgs || '<div class="none">No preview: the PDF is missing. Ask Kestrel to make it again.</div>'}</div></div>
 <script nonce="${nonce}">
 const vs = acquireVsCodeApi();
 document.getElementById('pdf').onclick = () => vs.postMessage({ type: 'openPdf' });
+document.getElementById('save').onclick = () => vs.postMessage({ type: 'savePdf' });
 document.getElementById('reveal').onclick = () => vs.postMessage({ type: 'reveal' });
 // Zoom: 1 = the page fits the tab's width (up to 820 px). Buttons, Ctrl/Cmd +/-/0, Ctrl/Cmd + scroll or a trackpad pinch,
 // and double-click a page (to 200% and back). The point under the cursor (or the middle) stays put while zooming.
