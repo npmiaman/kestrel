@@ -557,7 +557,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.24';
+  const UI_VERSION = '0.7.25';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -903,6 +903,7 @@
     { id: 'overview', label: 'Overview', icon: 'home' }, { id: 'clients', label: 'Clients', icon: 'briefcase' },
     { id: 'documents', label: 'Documents', icon: 'folder' }, { id: 'chats', label: 'Chats', icon: 'chat' }, { id: 'todo', label: 'To-do', icon: 'list' },
   ];
+  const TRASH = ':trash'; // the Trash "folder" (a marker no client name starts with)
   let section = (vscode.getState() || {}).section || 'overview', allDocs = null, docFolder = null, docKind = 'all', chatQ = '';
   function goSection(sec) {
     section = SECTIONS.some(x => x.id === sec) ? sec : 'overview';
@@ -910,7 +911,8 @@
     if (section === 'documents') vscode.postMessage({ type: 'documents' });
     renderDash(); dash.scrollTop = 0;
   }
-  handlers.documents = m => { allDocs = m.items || []; if (view === 'home') renderDash(); };
+  let trashDocs = [];
+  handlers.documents = m => { allDocs = m.items || []; trashDocs = m.trash || []; if (view === 'home') renderDash(); };
   const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const docRow = x => `<div class="drowwrap"><button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
     + `<span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'}</span>`
@@ -923,6 +925,18 @@
     const docs = allDocs || d.documents || [];
     const names = [...new Set(d.clients.map(c => c.name).concat(docs.map(x => x.client)))].sort((a, b) => a.localeCompare(b));
     const byClient = n => docs.filter(x => x.client.toLowerCase() === n.toLowerCase());
+    if (docFolder === TRASH) { // deleted documents still kept as a copy: restore, or delete for good
+      let h = `<div class="dcrumb"><button class="dl" data-act="docFolder" data-folder="">${gl('folder', 12)} Documents</button><span>${gl('chev', 10)}</span><b>Trash</b><span class="sp"></span>`
+        + `${trashDocs.length ? `<button class="dl warnl" data-act="trash" data-op="empty" data-doc="0">${gl('trash', 12)} Empty trash</button>` : ''}</div>`;
+      h += `<div class="dquiet">${gl('trash', 12)} Deleted documents. Restore one to put it back in its client's folder, or delete it for good.</div>`;
+      h += trashDocs.length ? `<div class="dcard dchats">${trashDocs.map(x => `<div class="drowwrap trow"><span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span>`
+          + `<span class="ct"><b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'} · ${esc(x.client)}</span>`
+          + `${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}`
+          + `<button class="db sm" data-act="trash" data-op="restore" data-doc="${x.id}">Restore</button>`
+          + `<button class="db sm danger" data-act="trash" data-op="erase" data-doc="${x.id}">Delete for good</button></div>`).join('')}</div>`
+        : `<div class="dquiet">${gl('check', 12)} The trash is empty.</div>`;
+      return h;
+    }
     if (docFolder && names.some(n => n === docFolder)) {
       const mine = byClient(docFolder), shown = mine.filter(x => docKind === 'all' || x.kind === docKind);
       const tab = (k, label, n) => `<button class="dtab${docKind === k ? ' on' : ''}" data-act="docKind" data-kind="${k}">${esc(label)} <i>${n}</i></button>`;
@@ -945,7 +959,8 @@
       return `<button class="dfold" data-act="docFolder" data-folder="${esc(n)}" title="Open ${esc(n)}'s folder">${gl('folder', 18)}<b>${esc(n)}</b>`
         + `<span>${mine.length ? [inv ? `${inv} invoice${inv === 1 ? '' : 's'}` : '', agr ? `${agr} agreement${agr === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') : 'Empty'}</span>`
         + `${last ? `<span class="dmut">Last: ${esc(last)}</span>` : ''}</button>`;
-    }).join('') + '</div>';
+    }).join('') + (trashDocs.length ? `<button class="dfold dtrash" data-act="docFolder" data-folder="${TRASH}" title="Deleted documents">${gl('trash', 18)}<b>Trash</b>`
+      + `<span>${trashDocs.length} deleted</span><span class="dmut">Restore or delete for good</span></button>` : '') + '</div>';
     return h;
   }
   // Chats: every saved chat, newest first, with a search box.
@@ -1024,6 +1039,7 @@
     else if (act === 'section') goSection(b.dataset.sec);
     else if (act === 'docFolder') { docFolder = b.dataset.folder || null; docKind = 'all'; vscode.postMessage({ type: 'documents' }); renderDash(); dash.scrollTop = 0; }
     else if (act === 'docKind') { docKind = b.dataset.kind; renderDash(); }
+    else if (act === 'trash') vscode.postMessage({ type: 'trashAction', op: b.dataset.op, id: Number(b.dataset.doc) });
     else if (act === 'deleteDoc') vscode.postMessage({ type: 'deleteDocument', id: Number(b.dataset.doc) });
     else if (act === 'revealDocs') vscode.postMessage({ type: 'revealDocument', id: Number(b.dataset.doc) });
     else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }

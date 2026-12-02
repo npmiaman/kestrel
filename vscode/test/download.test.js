@@ -71,11 +71,30 @@ test('delete asks first; only "Delete" removes it, then the open preview closes 
   vscodeStub.window.setStatusBarMessage = () => {};
   vscodeStub.window.showWarningMessage = async (msg, opts, ...buttons) => { said.push(['ask', msg, opts && opts.modal, buttons]); return undefined; };
   assert.equal(await Hub.prototype.deleteDocument.call(fake, 7), false);
-  assert.deepEqual(said.pop(), ['ask', 'Delete invoice 36916 for Chitra?', true, ['Delete']]);
+  assert.deepEqual(said.pop(), ['ask', 'Delete invoice 36916 for Chitra?', true, ['Move to trash', 'Delete for good']]);
   assert.deepEqual(calls, []); // cancelled: nothing deleted
-  vscodeStub.window.showWarningMessage = async () => 'Delete';
+  vscodeStub.window.showWarningMessage = async () => 'Move to trash';
   assert.equal(await Hub.prototype.deleteDocument.call(fake, 7), true);
-  assert.deepEqual(calls, ['DELETE /v1/documents/7']);
+  assert.deepEqual(calls, ['DELETE /v1/documents/7']); // keeps a copy in the trash
+  fake.docs.set('/x/a.pdf', { dispose() {} });
+  vscodeStub.window.showWarningMessage = async () => 'Delete for good';
+  await Hub.prototype.deleteDocument.call(fake, 7);
+  assert.equal(calls.pop(), 'DELETE /v1/documents/7?forever=1');
   assert.ok(closed);
-  assert.deepEqual(refreshed, ['documents', 'dashboard']);
+  assert.deepEqual(refreshed.slice(0, 2), ['documents', 'dashboard']);
+});
+
+test('the trash: restore goes straight back; delete for good and empty trash ask first', async () => {
+  const calls = [];
+  const fake = { fleet: { request: async (m, p) => { calls.push(`${m} ${p}`); return { number: '36916', client: 'Chitra' }; } }, bindings: new Set() };
+  vscodeStub.window.setStatusBarMessage = () => {};
+  await Hub.prototype.trashAction.call(fake, 'restore', 3);
+  vscodeStub.window.showWarningMessage = async () => undefined;
+  await Hub.prototype.trashAction.call(fake, 'erase', 3);
+  await Hub.prototype.trashAction.call(fake, 'empty', 0);
+  assert.deepEqual(calls, ['POST /v1/documents/3/restore']); // cancelled twice: nothing erased
+  vscodeStub.window.showWarningMessage = async (m, o, button) => button;
+  await Hub.prototype.trashAction.call(fake, 'erase', 3);
+  await Hub.prototype.trashAction.call(fake, 'empty', 0);
+  assert.deepEqual(calls.slice(1), ['DELETE /v1/documents/3/file', 'DELETE /v1/documents/trash']);
 });

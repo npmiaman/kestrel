@@ -202,9 +202,10 @@ class Backend:
     def document_open(self, id: int) -> dict:
         return self._doc(self._api("GET", f"/documents/{int(id)}"))
 
-    def document_delete(self, id: int) -> dict:
-        r = self._api("DELETE", f"/documents/{int(id)}")
-        return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is in Kestrel's documents trash; its number won't be reused."}
+    def document_delete(self, id: int, forever: bool = False) -> dict:
+        r = self._api("DELETE", f"/documents/{int(id)}" + ("?forever=1" if forever else ""))
+        where = "erased for good" if forever else "in Kestrel's documents trash (restorable from Home → Documents → Trash)"
+        return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is {where}; its number won't be reused."}
 
     def document_status(self, id: int, status: str) -> dict:
         return self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
@@ -947,10 +948,11 @@ def register(srv, backend: Backend) -> None:
         return b.document_open(id)
 
     @tool
-    def document_delete(id: int) -> dict:
+    def document_delete(id: int, forever: bool = False) -> dict:
         """Delete an invoice or agreement the person asked you to delete (say which one first if there's any doubt). Its PDF goes to
-        Kestrel's documents trash, and an invoice's number is never reused."""
-        return b.document_delete(id)
+        Kestrel's documents trash; forever=True erases the file instead (only when they ask for that). An invoice's number is
+        never reused."""
+        return b.document_delete(id, forever)
 
     @tool
     def document_status(id: int, status: str) -> dict:

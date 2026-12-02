@@ -434,7 +434,9 @@ class Binding {
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
     else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
-    else if (m.type === 'documents') this.hub.fleet.getJson('/v1/documents?limit=500').then(items => this.webview.postMessage({ type: 'documents', items }), () => {});
+    else if (m.type === 'documents') Promise.all([this.hub.fleet.getJson('/v1/documents?limit=500'), this.hub.fleet.getJson('/v1/documents/trash').catch(() => [])])
+      .then(([items, trash]) => this.webview.postMessage({ type: 'documents', items, trash }), () => {});
+    else if (m.type === 'trashAction') this.hub.trashAction(String(m.op), Number(m.id));
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
     });
@@ -761,13 +763,34 @@ class Hub {
     let d;
     try { d = await this.fleet.getJson(`/v1/documents/${id}`); } catch (e) { vscode.window.showWarningMessage(`Couldn't find that document: ${e.message || e}`); return false; }
     const what = `${d.kind === 'invoice' ? 'invoice' : 'agreement'} ${d.number} for ${d.client}`;
-    const pick = await vscode.window.showWarningMessage(`Delete ${what}?`, { modal: true, detail: `${d.file_name} moves to Kestrel's documents trash, so it can be recovered.${d.kind === 'invoice' ? ' Its number won\'t be used again.' : ''}` }, 'Delete');
-    if (pick !== 'Delete') return false;
-    try { await this.fleet.request('DELETE', `/v1/documents/${id}`); } catch (e) { vscode.window.showErrorMessage(`Couldn't delete ${what}: ${e.message || e}`); return false; }
+    const pick = await vscode.window.showWarningMessage(`Delete ${what}?`, { modal: true,
+      detail: `Move to trash keeps a copy of ${d.file_name} you can restore from Documents → Trash. Delete for good erases the file.${d.kind === 'invoice' ? ' Either way its number won\'t be used again.' : ''}` },
+      'Move to trash', 'Delete for good');
+    if (pick !== 'Move to trash' && pick !== 'Delete for good') return false;
+    try { await this.fleet.request('DELETE', `/v1/documents/${id}${pick === 'Delete for good' ? '?forever=1' : ''}`); } catch (e) { vscode.window.showErrorMessage(`Couldn't delete ${what}: ${e.message || e}`); return false; }
     const tab = this.docs && this.docs.get(d.pdf);
     if (tab) tab.dispose();
     for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
     vscode.window.setStatusBarMessage(`Deleted ${what}`, 4000);
+    return true;
+  }
+  // The trash: restore a document to its client's folder, erase one for good, or empty it (both erasing ones ask first).
+  async trashAction(op, id) {
+    try {
+      if (op === 'restore') {
+        const d = await this.fleet.request('POST', `/v1/documents/${id}/restore`);
+        vscode.window.setStatusBarMessage(`Restored ${d.number} to ${d.client}'s folder`, 4000);
+      } else if (op === 'erase') {
+        const pick = await vscode.window.showWarningMessage('Delete this copy for good?', { modal: true, detail: "The PDF is erased and can't be restored." }, 'Delete for good');
+        if (pick !== 'Delete for good') return false;
+        await this.fleet.request('DELETE', `/v1/documents/${id}/file`);
+      } else if (op === 'empty') {
+        const pick = await vscode.window.showWarningMessage('Empty the trash?', { modal: true, detail: "Every PDF in the trash is erased and can't be restored." }, 'Empty trash');
+        if (pick !== 'Empty trash') return false;
+        await this.fleet.request('DELETE', '/v1/documents/trash');
+      }
+    } catch (e) { vscode.window.showErrorMessage(`Couldn't do that: ${e.message || e}`); return false; }
+    for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
     return true;
   }
   // Download PDF: a Save dialog that starts in Downloads with the document's own name; the copy keeps the original untouched.

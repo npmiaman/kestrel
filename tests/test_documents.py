@@ -175,3 +175,43 @@ def test_the_app_deletes_a_document(home):
     assert r.status_code == 200 and r.json()["number"] == doc["number"]
     assert app.get(f"/v1/documents/{doc['id']}", headers=h).status_code == 404 and app.get("/v1/documents", headers=h).json() == []
     assert app.delete(f"/v1/documents/{doc['id']}", headers=h).status_code == 404
+
+
+def test_the_trash_restores_or_deletes_for_good(home):
+    d.set_billing(US)
+    r = d.records()
+    a = d.make_invoice("Chitra", [{"description": "Pilot", "rate": 3000}], client_company="Chitra Co")
+    b = d.make_agreement("Chitra", **dict(AGREEMENT, client_company="Chitra Co"))
+    d.records().set_status(a["id"], "sent")
+    r.delete(a["id"])
+    r.delete(b["id"])
+    assert [x["number"] for x in r.trash()] == [b["number"], a["number"]]
+    back = r.restore(a["id"])  # back to its folder, with the status it had
+    assert back["status"] == "sent" and Path(back["path"]).exists() and Path(back["path"]).parent.name == "Chitra"
+    assert [x["number"] for x in r.trash()] == [b["number"]]
+    gone = Path(r.trash()[0]["path"])
+    r.erase(b["id"])
+    assert not gone.exists() and r.trash() == []
+    with pytest.raises(ValueError, match="isn't in the trash"):
+        r.restore(b["id"])
+    c = d.make_invoice("Chitra", [{"description": "x", "rate": 1}])
+    out = r.delete(c["id"], forever=True)  # straight past the trash
+    assert out["trash"] is None and not Path(c["path"]).exists() and r.trash() == []
+    assert d.make_invoice("Chitra", [{"description": "x", "rate": 1}])["number"] == str(int(c["number"]) + 1)  # still never reused
+
+
+def test_the_app_lists_restores_erases_and_empties_the_trash(home):
+    from kestrel.desktop import api_key, make_app
+    app = TestClient(make_app(), base_url="http://127.0.0.1")
+    h = {"X-API-Key": api_key()}
+    mk = lambda: app.post("/v1/documents/invoice", json={"client": "Chitra", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h).json()
+    x, y, z = mk(), mk(), mk()
+    for doc in (x, y, z):
+        assert app.delete(f"/v1/documents/{doc['id']}", headers=h).status_code == 200
+    assert [t["number"] for t in app.get("/v1/documents/trash", headers=h).json()] == [z["number"], y["number"], x["number"]]
+    assert app.post(f"/v1/documents/{x['id']}/restore", headers=h).json()["status"] == "draft"
+    assert app.delete(f"/v1/documents/{y['id']}/file", headers=h).status_code == 200
+    assert app.delete("/v1/documents/trash", headers=h).json() == {"erased": 1, "numbers": [z["number"]]}
+    assert app.get("/v1/documents/trash", headers=h).json() == [] and [d_["number"] for d_ in app.get("/v1/documents", headers=h).json()] == [x["number"]]
+    w = mk()
+    assert app.delete(f"/v1/documents/{w['id']}?forever=1", headers=h).json()["trash"] is None

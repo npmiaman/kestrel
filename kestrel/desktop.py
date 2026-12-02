@@ -750,6 +750,17 @@ def make_app() -> FastAPI:
         return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency", "status", "path", "missing")}
                 for d in documents.records().list(client, kind)[:max(1, min(limit, 500))]]
 
+    @app.get("/v1/documents/trash")
+    def v1_trash():
+        from . import documents
+        return [{k: d[k] for k in ("id", "kind", "number", "client", "date", "amount", "currency")} | {"file_name": Path(d["path"]).name,
+                "was": d["data"].get("_status_before_delete") or "draft"} for d in documents.records().trash()]
+
+    @app.delete("/v1/documents/trash")
+    def v1_empty_trash():
+        from . import documents
+        return documents.records().empty_trash()
+
     @app.get("/v1/documents/{did}")
     def v1_document(did: int):
         from . import documents
@@ -759,12 +770,28 @@ def make_app() -> FastAPI:
         return doc_out(d)
 
     @app.delete("/v1/documents/{did}")
-    def v1_delete_document(did: int):
+    def v1_delete_document(did: int, forever: int = 0):
         from . import documents
         try:
-            return documents.records().delete(did)
+            return documents.records().delete(did, forever=bool(forever))
         except ValueError:
             raise HTTPException(404, "no such document")
+
+    @app.post("/v1/documents/{did}/restore")
+    def v1_restore_document(did: int):
+        from . import documents
+        try:
+            return doc_out(documents.records().restore(did))
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.delete("/v1/documents/{did}/file")
+    def v1_erase_document(did: int):
+        from . import documents
+        try:
+            return documents.records().erase(did)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
 
     @app.patch("/v1/documents/{did}")
     def v1_document_status(did: int, body: dict):

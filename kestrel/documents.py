@@ -116,27 +116,74 @@ class Records:
             r = c.execute("SELECT * FROM documents WHERE id=? AND status<>'deleted'", (did,)).fetchone()
             return self.out(r) if r else None
 
-    def delete(self, did: int) -> dict:
-        """Take a document off the books: its PDF moves to documents/.trash/ (not erased) and its previews go. The record stays,
-        marked deleted and hidden everywhere, so its number is never handed out again."""
+    def delete(self, did: int, forever: bool = False) -> dict:
+        """Take a document off the books. Its PDF moves to documents/.trash/ (restore() brings it back), or with forever=True is
+        erased. Its previews go. The record stays, marked deleted and hidden everywhere, so its number is never handed out again."""
         d = self.get(did)
         if not d:
             raise ValueError(f"no document {did}")
         src = Path(d["path"])
-        trash = home() / "documents" / ".trash"
-        trash.mkdir(parents=True, exist_ok=True)
-        dest = trash / src.name
-        n = 1
-        while dest.exists():
-            dest = trash / f"{src.stem} ({n}){src.suffix}"
-            n += 1
-        if src.exists():
-            src.replace(dest)
         for f in src.parent.joinpath(".previews").glob(f"{src.stem}-p*.png"):
             f.unlink(missing_ok=True)
+        data = dict(d["data"], _status_before_delete=d["status"])
+        if forever:
+            src.unlink(missing_ok=True)
+            dest, data["_erased"] = src, True
+        else:
+            trash = home() / "documents" / ".trash"
+            trash.mkdir(parents=True, exist_ok=True)
+            dest = trash / src.name
+            n = 1
+            while dest.exists():
+                dest = trash / f"{src.stem} ({n}){src.suffix}"
+                n += 1
+            if src.exists():
+                src.replace(dest)
         with self.con() as c:
-            c.execute("UPDATE documents SET status='deleted', path=? WHERE id=?", (str(dest), did))
-        return {"id": did, "number": d["number"], "kind": d["kind"], "client": d["client"], "trash": str(dest)}
+            c.execute("UPDATE documents SET status='deleted', path=?, data=? WHERE id=?", (str(dest), json.dumps(data), did))
+        return {"id": did, "number": d["number"], "kind": d["kind"], "client": d["client"], "trash": None if forever else str(dest)}
+
+    def trash(self) -> list[dict]:
+        """Deleted documents whose PDF is still in the trash, newest first."""
+        with self.con() as c:
+            rows = [self.out(r) for r in c.execute("SELECT * FROM documents WHERE status='deleted' ORDER BY id DESC")]
+        return [r for r in rows if not r["data"].get("_erased") and Path(r["path"]).exists()]
+
+    def _trashed(self, did: int) -> dict:
+        r = next((x for x in self.trash() if x["id"] == did), None)
+        if not r:
+            raise ValueError(f"document {did} isn't in the trash")
+        return r
+
+    def restore(self, did: int) -> dict:
+        """Back from the trash into the client's folder, with the status it had."""
+        r = self._trashed(did)
+        src = Path(r["path"])
+        folder = home() / "documents" / slug(r["client"])
+        folder.mkdir(parents=True, exist_ok=True)
+        name = re.sub(r" \(\d+\)(\.pdf)$", r"\1", src.name)  # the trash's " (2)" for clashes isn't part of the name
+        dest, n = folder / name, 2
+        while dest.exists():
+            dest = folder / f"{Path(name).stem} ({n}).pdf"
+            n += 1
+        src.replace(dest)
+        data = {k: v for k, v in r["data"].items() if k != "_status_before_delete"}
+        with self.con() as c:
+            c.execute("UPDATE documents SET status=?, path=?, data=? WHERE id=?",
+                      (r["data"].get("_status_before_delete") or "draft", str(dest), json.dumps(data), did))
+        return self.get(did)
+
+    def erase(self, did: int) -> dict:
+        """Delete a trashed document's PDF for good (the record stays hidden, so its number isn't reused)."""
+        r = self._trashed(did)
+        Path(r["path"]).unlink(missing_ok=True)
+        with self.con() as c:
+            c.execute("UPDATE documents SET data=? WHERE id=?", (json.dumps(dict(r["data"], _erased=True)), did))
+        return {"id": did, "number": r["number"], "kind": r["kind"], "client": r["client"]}
+
+    def empty_trash(self) -> dict:
+        gone = [self.erase(r["id"]) for r in self.trash()]
+        return {"erased": len(gone), "numbers": [g["number"] for g in gone]}
 
     def set_status(self, did: int, status: str) -> dict:
         d = self.get(did)
