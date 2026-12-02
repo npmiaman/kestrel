@@ -5,6 +5,7 @@
   // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
   const GL = {
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
+    image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
     folder: '<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>',
     snippet: '<path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/>',
@@ -79,6 +80,7 @@
         <button class="go" id="go" title="Send">${gl('up', 14)}</button></div></div>
     <div id="modeMenu" hidden></div>
     <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>
+    <div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Image viewer"><div class="vbox"><div class="vhd"><span class="vt"></span><button class="ib" data-vclose aria-label="Close">${gl('x', 13)}</button></div><img alt=""></div></div>
     <div id="dropzone" hidden><div class="dzin">${gl('upload', 22)}<b>Drop to attach</b><span>Images, PDFs, Word, Excel, PowerPoint, text, any file</span></div></div>`;
   const log = document.getElementById('log'), input = document.getElementById('in'), go = document.getElementById('go');
   let lastFailed = false, running = false, cur = null, working = null, cards = {}, hidden = {};
@@ -292,7 +294,28 @@
     inp.addEventListener('blur', () => finish(true));
   }
   function setTitle(t) { const el = document.getElementById('ctitle'); el.textContent = t || 'Untitled'; el.title = 'Click to rename'; el.classList.toggle('untitled', !t); }
+  // Attachment chips: click an image to see it in a floating viewer (Esc, the X or a click outside closes it); click any other
+  // file to open it in VS Code. Chips from before attachments kept their path aren't clickable.
+  const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|heic|heif|tiff?)$/i;
+  const isImage = a => IMG_EXT.test(a.label || '') || IMG_EXT.test(a.path || '');
+  const openable = a => (a.kind === 'file' || a.kind === 'folder') && !!a.path;
+  const openAttrs = a => openable(a) ? ` role="button" tabindex="0" data-open="${esc(a.path)}" data-read="${esc(a.read || '')}" data-label="${esc(a.label)}" title="${isImage(a) ? 'View image' : 'Open in VS Code'}"` : '';
+  function openChip(el) { vscode.postMessage({ type: 'openAttachment', path: el.dataset.open, read: el.dataset.read || undefined, label: el.dataset.label }); }
+  document.addEventListener('click', e => { const c = e.target.closest('[data-open]'); if (c && !e.target.closest('[data-rm]')) openChip(c); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !viewer.hidden) { closeViewer(); e.stopPropagation(); return; }
+    const c = e.target.closest && e.target.closest('[data-open]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openChip(c); }
+  }, true);
+  const viewer = document.getElementById('viewer');
+  function closeViewer() { viewer.hidden = true; viewer.querySelector('img').removeAttribute('src'); }
+  viewer.addEventListener('click', e => { if (e.target === viewer || e.target.closest('[data-vclose]')) closeViewer(); });
+
   const handlers = {
+    imageView(m) {
+      viewer.querySelector('.vt').textContent = m.label || '';
+      const img = viewer.querySelector('img'); img.src = m.src; img.alt = m.label || 'Attached image';
+      viewer.hidden = false; viewer.querySelector('[data-vclose]').focus();
+    },
     title(m) { setTitle(m.title); },
     chatInfo(m) { setTitle(m.title); liveModel = ''; chatId = m.id; vscode.setState({ ...(vscode.getState() || {}), chatId: m.id }); document.getElementById('conn').hidden = true; closeHist(); },
     history(m) { histItems = m.items; chatId = m.current || chatId; if (!histPanel.hidden) renderHist(); },
@@ -304,7 +327,7 @@
       if (!running) setWorking(false);
     },
     user(m) { settleOptions(m.text); clearEmpty(); endBot(); stick = true; if (document.getElementById('ctitle').classList.contains('untitled')) setTitle((m.text || '').replace(/\s+/g, ' ').slice(0, 80));
-      const chips = (m.attachments || []).map(a => `<span class="att">${gl(a.kind === 'file' ? 'file' : a.kind === 'folder' ? 'folder' : 'snippet')} ${esc(a.label)}</span>`).join('') + (m.web ? `<span class="att">${gl('globe')} web</span>` : '');
+      const chips = (m.attachments || []).map(a => `<span class="att${openable(a) ? ' open' : ''}"${openAttrs(a)}>${gl(a.kind === 'file' ? (isImage(a) ? 'image' : 'file') : a.kind === 'folder' ? 'folder' : 'snippet')} ${esc(a.label)}</span>`).join('') + (m.web ? `<span class="att">${gl('globe')} web</span>` : '');
       setWorking(false); grp = null;
       turn = $('<div class="turn"></div>'); log.appendChild(turn);
       add($(`<div class="uhead"><div class="msg user">${esc(m.text)}${chips ? `<div class="uatts">${chips}</div>` : ''}</div></div>`)); turnStart = Date.now(); verb = 'Thinking'; turnTokens = 0; thinkingNow = false; setWorking(true); },
@@ -508,7 +531,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.14';
+  const UI_VERSION = '0.7.15';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -518,10 +541,10 @@
   const attIcon = k => gl(k === 'file' ? 'file' : k === 'folder' ? 'folder' : 'snippet');
   const atts = document.getElementById('atts');
   function renderAtts() { // attachments only: web browsing is the inline @browser: token in the text box
-    atts.innerHTML = attachments.map((a, i) => `<span class="att${a.kind === 'file' && a.read === null ? ' warn' : ''}"${a.note ? ` title="${esc(a.note)}"` : ''}>${attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
+    atts.innerHTML = attachments.map((a, i) => `<span class="att${a.kind === 'file' && a.read === null ? ' warn' : ''}${openable(a) ? ' open' : ''}"${a.note ? ` title="${esc(a.note)}"` : ''}${openAttrs(a)}>${a.kind === 'file' && isImage(a) ? gl('image') : attIcon(a.kind)} ${esc(a.label)}<button data-rm="${i}" title="Remove" aria-label="Remove">${gl('x', 10)}</button></span>`).join('');
     atts.hidden = !atts.innerHTML;
   }
-  atts.onclick = e => { const r = e.target.closest('[data-rm]'); if (!r) return; attachments.splice(+r.dataset.rm, 1); renderAtts(); input.focus(); };
+  atts.onclick = e => { const r = e.target.closest('[data-rm]'); if (!r) return; e.stopPropagation(); attachments.splice(+r.dataset.rm, 1); renderAtts(); input.focus(); };
   // Drag files in from Finder, the desktop or VS Code's Explorer, or paste a screenshot: they become attachments, like in Claude.
   // (VS Code passes a drop onto an editor-area tab to the page only while Shift is held; the Kestrel sidebar needs no Shift.)
   const dropzone = document.getElementById('dropzone');

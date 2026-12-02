@@ -120,7 +120,7 @@ class Chat {
     const atts = (opts.attachments || []).filter(a => a && a.label);
     if ((!text && !atts.length) || this.proc) return;
     if (!this.meta.title) { this.meta.title = (text || atts.map(a => a.label).join(', ')).replace(/\s+/g, ' ').slice(0, 80); this.hub.titleChanged(this); }
-    this.emit({ type: 'user', text, attachments: atts.map(a => ({ kind: a.kind, label: a.label })), web: !!opts.web });
+    this.emit({ type: 'user', text, attachments: atts.map(a => ({ kind: a.kind, label: a.label, path: a.path, read: a.read })), web: !!opts.web });
     let prompt = text;
     if (atts.length) {
       prompt += '\n\nAttached by the user:';
@@ -307,6 +307,14 @@ class Binding {
       }
       if (items.length) this.webview.postMessage({ type: 'attach', items });
       if (errors.length) this.webview.postMessage({ type: 'attachError', text: errors.join(' ') });
+    }
+    else if (m.type === 'openAttachment') { // a click on an attachment chip: images open in the panel's viewer, other files in VS Code
+      const p = String(m.path || ''), shown = attach.viewable(p, m.read);
+      if (shown) {
+        try { this.webview.postMessage({ type: 'imageView', label: String(m.label || path.basename(p)), src: attach.dataUrl(shown) }); }
+        catch (e) { vscode.window.showWarningMessage(`Couldn't open ${path.basename(p)}: ${e.message}`); }
+      } else if (p && fs.existsSync(p)) vscode.commands.executeCommand(fs.statSync(p).isDirectory() ? 'revealInExplorer' : 'vscode.open', vscode.Uri.file(p));
+      else vscode.window.showWarningMessage(`${m.label || 'That file'} isn't on this computer any more.`);
     }
     else if (m.type === 'attachUris') { // dragged from VS Code's Explorer or an editor tab: files and folders already on disk
       const items = [];

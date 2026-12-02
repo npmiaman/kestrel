@@ -381,3 +381,14 @@ svg.gl{display:inline-block;vertical-align:-2px;flex-shrink:0}.att svg.gl{margin
 .dzin{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
 .dzin b{font-size:14px;font-weight:600}.dzin span{font-size:12px;opacity:.7;max-width:260px}
 .att.warn{border-color:var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
+
+/* attachment chips that open, and the floating image viewer */
+.att.open{cursor:pointer}.att.open:hover{background:color-mix(in srgb,var(--vscode-foreground,#ccc) 13%,transparent)}
+.att.open:focus-visible{outline:1px solid var(--vscode-focusBorder,#3794ff);outline-offset:1px}
+#viewer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.55);animation:vfade .12s ease-out}
+#viewer[hidden]{display:none}
+.vbox{display:flex;flex-direction:column;max-width:min(92vw,1100px);max-height:88vh;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1e1e));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#444));border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.45);overflow:hidden}
+.vhd{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-bottom:1px solid var(--vscode-panel-border,#333);font-size:12px;color:var(--vscode-foreground,#ccc)}
+.vt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+.vbox img{display:block;max-width:100%;max-height:calc(88vh - 40px);object-fit:contain;margin:auto;background:repeating-conic-gradient(#8881 0 25%,transparent 0 50%) 0 0/16px 16px}
+@keyframes vfade{from{opacity:0}to{opacity:1}}

@@ -76,3 +76,16 @@ test('a file that fails to convert still goes along, with why', () => {
   const r = attach.prepare(bad);
   assert.equal(r.read, null); assert.match(r.note, /couldn't be converted/);
 });
+
+test('a clicked image chip shows the image itself, or its PNG copy; other files are not images to show', () => {
+  const d = tmp();
+  const png = path.join(d, 'shot.png'); fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  assert.equal(attach.viewable(png), png);
+  assert.equal(attach.dataUrl(png), 'data:image/png;base64,iVBORw==');
+  const heic = path.join(d, 'photo.heic'); fs.writeFileSync(heic, 'x');
+  assert.equal(attach.viewable(heic, png), png); // its converted copy
+  assert.equal(attach.viewable(heic), null);
+  const doc = path.join(d, 'brief.docx'); fs.writeFileSync(doc, 'x');
+  assert.equal(attach.viewable(doc, doc + '.txt'), null);
+  assert.equal(attach.viewable(path.join(d, 'gone.png')), null);
+});

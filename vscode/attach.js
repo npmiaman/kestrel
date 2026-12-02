@@ -139,4 +139,19 @@ function promptLine(a) {
   return `- File: ${a.label} (${a.note}).`;
 }
 
-module.exports = { MAX_BYTES, saveUpload, prepare, fileAttachment, promptLine, xlsxText, pptxText };
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp' };
+
+// The image file to show for an attachment, or null if it isn't an image the panel can show (a HEIC shows its PNG copy).
+function viewable(file, read) {
+  for (const f of [read, file]) if (f && IMAGE_TYPES[ext(f)] && fs.existsSync(f)) return f;
+  return null;
+}
+
+// An image as a data: URL for the panel's viewer (the panel may only load images from data: and its own media folder).
+function dataUrl(file) {
+  const size = fs.statSync(file).size;
+  if (size > MAX_BYTES) throw new Error(`it's over ${MAX_BYTES / 1048576} MB`);
+  return `data:${IMAGE_TYPES[ext(file)]};base64,${fs.readFileSync(file).toString('base64')}`;
+}
+
+module.exports = { MAX_BYTES, saveUpload, prepare, fileAttachment, promptLine, xlsxText, pptxText, viewable, dataUrl };
