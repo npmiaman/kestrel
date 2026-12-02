@@ -1,4 +1,4 @@
-"""Emails to a client's point of contact (POC), sent from aman@trypigeon.in through Composio's Gmail.
+"""Emails to a client's point of contact (POC), sent from aman@trypigeon.in through Hostinger, where trypigeon.in's mail lives.
 
 Two emails, in order (Aman, 2 Dec 2026):
 - "welcome": the agreement and invoice attached, hoping to get started, any questions let me know.
@@ -8,8 +8,10 @@ Nothing goes out on its own. A send is always two steps: draft() writes the emai
 draft, the person reads it, and only then send(draft_id) sends that exact draft. Every draft and send is kept in documents.db
 (table emails), so it is in the backups with everything else.
 
-Composio: the Connect key is in the macOS Keychain (service "kestrel-composio", `kestrel email key` saves it) or COMPOSIO_API_KEY.
-Before every send Kestrel asks Gmail who it is and sends only if it's aman@trypigeon.in.
+Sending: Hostinger's mail server (SMTP, smtp.hostinger.com:465) signed in as aman@trypigeon.in, and a copy saved to the
+mailbox's Sent folder (IMAP) so it shows up there like any email Aman sends. The mailbox password is in the macOS Keychain
+(service "kestrel-mail"), saved by the panel's password prompt or `kestrel email password`, checked with Hostinger first.
+Not Composio's Gmail: aman@trypigeon.in is a Google account without a Gmail mailbox, so Gmail refuses to send from it (2 Dec 2026).
 """
 from __future__ import annotations
 
@@ -25,7 +27,9 @@ from . import documents
 
 FROM = "aman@trypigeon.in"
 CALENDLY = "https://calendly.com/aman-trypigeon/30min"
-KEYCHAIN = "kestrel-composio"
+KEYCHAIN = "kestrel-mail"
+SMTP_HOST, SMTP_PORT = "smtp.hostinger.com", 465
+IMAP_HOST, IMAP_PORT = "imap.hostinger.com", 993
 KINDS = ("welcome", "tracker")
 EMAIL_RE = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 
@@ -139,95 +143,80 @@ def edit(eid: int, subject: str | None = None, body: str | None = None) -> dict:
     return get(eid)
 
 
-# ---- Composio ---------------------------------------------------------------------------------------------------------
-# The key is a Composio Connect key (ck_...): it speaks to Composio's Connect MCP, not the platform API the Python SDK uses. The
-# email goes out through COMPOSIO_PROXY_EXECUTE as a call to Gmail's own users.messages.send with the whole message (PDFs
-# included) built here, so nothing has to be uploaded to Composio's file storage first.
-CONNECT = "https://connect.composio.dev/mcp"
-
-
-def api_key() -> str:
-    k = os.environ.get("COMPOSIO_API_KEY", "").strip()
-    if k:
-        return k
+# ---- Hostinger ---------------------------------------------------------------------------------------------------------
+def password() -> str:
+    pw = os.environ.get("KESTREL_MAIL_PASSWORD", "")
+    if pw:
+        return pw
     try:
-        r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN, "-a", "api-key", "-w"], capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() if r.returncode == 0 else ""
+        r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN, "-a", FROM, "-w"], capture_output=True, text=True, timeout=10)
+        return r.stdout.rstrip("\n") if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
 
 
-def save_api_key(key: str) -> None:
-    key = key.strip()
-    if not key:
-        raise ValueError("empty key")
-    subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN, "-a", "api-key", "-w", key], check=True, capture_output=True, timeout=10)
-
-
-def _mcp(tool: str, args: dict, timeout: float = 90) -> dict:
-    """One Composio Connect tool call; returns its data, or raises with Composio's own words."""
-    import httpx
-    key = api_key()
-    if not key:
-        raise RuntimeError("Kestrel has no Composio key yet. Save it with `kestrel email key`.")
-    r = httpx.post(CONNECT, json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}},
-                   headers={"x-consumer-api-key": key, "Accept": "application/json, text/event-stream", "Content-Type": "application/json"},
-                   timeout=timeout)
-    if r.status_code in (401, 403):
-        raise RuntimeError("Composio rejected Kestrel's key. Save a fresh one with `kestrel email key`.")
-    r.raise_for_status()
-    msgs = [json.loads(line[5:]) for line in r.text.splitlines() if line.startswith("data:")] or [r.json()]
-    m = msgs[-1]
-    if m.get("error"):
-        raise RuntimeError(str(m["error"].get("message") or m["error"]))
-    res = m.get("result") or {}
-    text = "".join(c.get("text", "") for c in res.get("content") or [] if c.get("type") == "text")
-    if res.get("isError"):
-        raise RuntimeError(text[:400] or "Composio said the call failed")
+def _smtp(pw: str):
+    import smtplib
+    import ssl
+    s = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=30, context=ssl.create_default_context())
     try:
-        out = json.loads(text)
-    except ValueError:
-        return {"text": text}
-    if out.get("successful") is False or out.get("error"):
-        raise RuntimeError(str(out.get("error") or "Composio said the call failed")[:400])
-    return out.get("data") if isinstance(out.get("data"), dict) else out
-
-
-def _gmail(method: str, endpoint: str, body: dict | None = None, timeout: float = 90) -> dict:
-    """Gmail's own API through Composio, as the Gmail account connected to the key."""
-    d = _mcp("COMPOSIO_PROXY_EXECUTE", {"toolkit_slug": "gmail", "endpoint": endpoint, "method": method, **({"body": body} if body else {})}, timeout)
-    status, data = int(d.get("status") or 0), d.get("data") or {}
-    if not 200 <= status < 300:
-        err = data.get("error") if isinstance(data, dict) else None
-        raise RuntimeError(f"Gmail said {status}: {(err or {}).get('message') if isinstance(err, dict) else err or data}")
-    return data if isinstance(data, dict) else {}
-
-
-def connected_as() -> str:
-    """The address of the Gmail account Composio sends from with this key ("" when none is connected)."""
-    try:
-        return str(_gmail("GET", "/gmail/v1/users/me/profile").get("emailAddress") or "").lower()
-    except RuntimeError as e:
-        if "no active" in str(e).lower() or "connect" in str(e).lower():
-            return ""
+        s.login(FROM, pw)
+    except Exception:
+        s.close()
         raise
+    return s
+
+
+def _why(x: Exception) -> str:
+    import smtplib
+    if isinstance(x, smtplib.SMTPAuthenticationError):
+        return f"Hostinger didn't accept the password for {FROM}"
+    return f"couldn't reach Hostinger's mail server ({x})"
+
+
+def save_password(pw: str) -> None:
+    """Check the password with Hostinger, then keep it in the Keychain. A wrong one is never saved."""
+    if not pw:
+        raise ValueError("empty password")
+    try:
+        _smtp(pw).quit()
+    except Exception as x:
+        raise ValueError(_why(x))
+    subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN, "-a", FROM, "-w", pw], check=True, capture_output=True, timeout=10)
 
 
 def status() -> dict:
-    """Is sending set up? Never says the key itself."""
-    out = {"from": FROM, "has_key": bool(api_key()), "connected": False, "connected_as": "", "problem": ""}
-    if not out["has_key"]:
-        out["problem"] = "no Composio key yet: `kestrel email key` saves it"
+    """Can Kestrel send? Signs in to Hostinger to find out. Never says the password."""
+    out = {"from": FROM, "has_password": False, "connected": False, "problem": ""}
+    pw = password()
+    if not pw:
+        out["problem"] = f"Kestrel doesn't have the mailbox password for {FROM} yet"
         return out
+    out["has_password"] = True
     try:
-        out["connected_as"] = connected_as()
-    except Exception as e:
-        out["problem"] = str(e)
-        return out
-    out["connected"] = out["connected_as"] == FROM
-    if not out["connected"]:
-        out["problem"] = (f"Composio's Gmail is {out['connected_as']}, not {FROM}" if out["connected_as"] else f"{FROM} isn't connected to Gmail in Composio yet")
+        _smtp(pw).quit()
+        out["connected"] = True
+    except Exception as x:
+        out["problem"] = _why(x)
     return out
+
+
+def _save_to_sent(pw: str, raw: bytes) -> None:
+    """Put a copy in the mailbox's Sent folder (the one flagged \\Sent, else INBOX.Sent or Sent)."""
+    import imaplib
+    with imaplib.IMAP4_SSL(IMAP_HOST, IMAP_PORT, timeout=30) as m:
+        m.login(FROM, pw)
+        names, flagged = [], None
+        for line in m.list()[1] or []:
+            hit = re.match(r'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)', line.decode(errors="replace") if isinstance(line, bytes) else str(line))
+            if hit:
+                name = hit["name"].strip().strip('"')
+                names.append(name)
+                if "\\sent" in hit["flags"].lower():
+                    flagged = name
+        box = flagged or next((n for n in ("INBOX.Sent", "Sent", "Sent Items", "INBOX.Sent Items") if n in names), None)
+        if box:
+            m.append(f'"{box}"', "\\Seen", imaplib.Time2Internaldate(time.time()), raw)
 
 
 def mime(e: dict, files: list[Path]) -> bytes:
@@ -246,13 +235,29 @@ def mime(e: dict, files: list[Path]) -> bytes:
 
 
 def _deliver(e: dict, files: list[Path]) -> str:
-    """Send through Composio's Gmail, after checking it really is aman@trypigeon.in; returns Gmail's message id."""
-    import base64
-    who = connected_as()
-    if who != FROM:
-        raise RuntimeError(f"Composio's Gmail is {who}, not {FROM}; nothing was sent" if who else f"{FROM} isn't connected to Gmail in Composio yet")
-    raw = base64.urlsafe_b64encode(mime(e, files)).decode()
-    return str(_gmail("POST", "/gmail/v1/users/me/messages/send", {"raw": raw}, timeout=180).get("id") or "")
+    """Send through Hostinger as aman@trypigeon.in and keep a copy in Sent; returns the email's Message-ID."""
+    import email as _email
+    pw = password()
+    if not pw:
+        raise RuntimeError(f"Kestrel doesn't have the mailbox password for {FROM} yet. Press Email on the client's card to add it, "
+                           "or run `kestrel email password`.")
+    raw = mime(e, files)
+    try:
+        s = _smtp(pw)
+    except Exception as x:
+        raise RuntimeError(_why(x))
+    try:
+        s.sendmail(FROM, [e["to_email"]], raw)
+    finally:
+        try:
+            s.quit()
+        except Exception:
+            pass
+    try:
+        _save_to_sent(pw, raw)
+    except Exception:
+        pass  # it went out; only the copy in Sent is missing
+    return str(_email.message_from_bytes(raw)["Message-ID"] or "")
 
 
 def send(eid: int, deliver=None) -> dict:

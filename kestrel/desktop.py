@@ -911,6 +911,15 @@ def make_app() -> FastAPI:
         from . import mailer
         return mailer.status()
 
+    @app.post("/v1/email/password")
+    def v1_email_password(body: dict):  # the panel's hidden password box; checked with Hostinger, then kept in the Keychain
+        from . import mailer
+        try:
+            mailer.save_password(str(body.get("password") or ""))
+        except ValueError as e:
+            raise BadInput(str(e))
+        return mailer.status()
+
     @app.get("/v1/emails")
     def v1_emails(client_id: int = 0):
         from . import mailer

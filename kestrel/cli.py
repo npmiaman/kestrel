@@ -156,8 +156,8 @@ def build_parser() -> argparse.ArgumentParser:
     bks.add_argument("action", choices=["now", "status", "restore"])
     bks.add_argument("which", nargs="?", help="restore: 'live' or a daily date (YYYY-MM-DD)")
 
-    em = sub.add_parser("email", help="client emails from aman@trypigeon.in via Composio: key (save the Composio API key) | status")
-    em.add_argument("action", choices=["key", "status"])
+    em = sub.add_parser("email", help="client emails from aman@trypigeon.in via Hostinger: password (save the mailbox password) | status")
+    em.add_argument("action", choices=["password", "status"])
 
     for name in ("register", "login"):
         x = sub.add_parser(name)
@@ -339,10 +339,13 @@ def main(argv=None) -> None:
         return
     if args.cmd == "email":
         from . import mailer
-        if args.action == "key":
+        if args.action == "password":
             import getpass
-            mailer.save_api_key(getpass.getpass("Composio API key (dashboard.composio.dev, Settings, API keys; hidden as you type): "))
-            print("Saved in the macOS Keychain as kestrel-composio.")
+            try:
+                mailer.save_password(getpass.getpass(f"Hostinger mailbox password for {mailer.FROM} (hidden as you type): "))
+            except ValueError as e:
+                raise SystemExit(f"Not saved: {e}")
+            print("Checked with Hostinger and saved in the macOS Keychain (kestrel-mail).")
         st = mailer.status()
         print(f"Sending from {st['from']}: " + ("ready" if st["connected"] else st["problem"]))
         return

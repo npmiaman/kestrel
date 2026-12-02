@@ -224,7 +224,7 @@ class Backend:
                             "yes, email_draft(client, 'tracker'), show it, and email_send once they say send.")
         return out
 
-    # ---- emails to a client's point of contact (mailer.py), from aman@trypigeon.in through Composio
+    # ---- emails to a client's point of contact (mailer.py), from aman@trypigeon.in through Hostinger
     def client_contact(self, client: int | str | None = None, poc_name: str | None = None, poc_email: str | None = None) -> dict:
         c = self._the_client(client)
         upd = {k: str(v).strip() for k, v in (("poc_name", poc_name), ("poc_email", poc_email)) if v is not None}

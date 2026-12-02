@@ -801,11 +801,27 @@ class Hub {
     catch (e) { vscode.window.showErrorMessage(`Couldn't save the contact: ${e.message || e}`); return; }
     for (const b of this.bindings) b.onMessage({ type: 'dashboard' });
   }
+  // Can Kestrel send from aman@trypigeon.in? If it has no mailbox password (or Hostinger turned it down), ask for it in a hidden
+  // box; Kestrel checks it with Hostinger before keeping it in the Keychain. Resolves true when sending works.
+  async mailReady() {
+    let st;
+    try { st = await this.fleet.request('GET', '/v1/email/status', undefined, 60000); } catch (e) { vscode.window.showWarningMessage(`Couldn't check email: ${e.message || e}`); return false; }
+    for (let tries = 0; !st.connected; tries++) {
+      if (st.has_password && !/password/.test(st.problem) || tries >= 3) { vscode.window.showWarningMessage(`Can't send email: ${st.problem}`); return false; }
+      const pw = await vscode.window.showInputBox({ title: `Password for ${st.from}`, password: true, ignoreFocusOut: true,
+        prompt: st.has_password ? `${st.problem}. Enter the current Hostinger mailbox password.` : 'Your Hostinger mailbox password, once. Kestrel checks it and keeps it in this Mac\'s Keychain.' });
+      if (!pw) return false;
+      try { st = await this.fleet.request('POST', '/v1/email/password', { password: pw }, 60000); }
+      catch (e) { st = { from: st.from, has_password: false, connected: false, problem: String(e.message || e) }; vscode.window.showWarningMessage(st.problem); }
+    }
+    return true;
+  }
   // Email a client's point of contact: pick which email, read the whole thing, and only "Send" sends it (from aman@trypigeon.in).
   async emailClient(cid) {
     let c;
     try { c = (await this.fleet.getJson('/v1/clients')).find(x => x.id === cid); } catch (e) { vscode.window.showWarningMessage(`Couldn't load the client: ${e.message || e}`); return; }
     if (!c) return;
+    if (!(await this.mailReady())) return;
     const pick = await vscode.window.showQuickPick([
       { label: 'Agreement and invoice', description: 'the first email: both PDFs attached', kind: 'welcome' },
       { label: 'Tracker link', description: 'after they pay: the live tracker and a time for the onboarding call', kind: 'tracker' },

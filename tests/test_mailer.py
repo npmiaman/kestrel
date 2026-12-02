@@ -1,4 +1,4 @@
-"""Client emails: the two emails read as Aman wrote them, only go once asked, carry the PDFs, and never go from the wrong Gmail.
+"""Client emails: the two emails read as Aman wrote them, only go once asked, carry the PDFs, and go from aman@trypigeon.in.
 
 Run:  uv run pytest tests/test_mailer.py
 """
@@ -103,15 +103,97 @@ def test_the_message_is_plain_text_with_the_pdfs(home):
     assert parts[0].get_filename().endswith("Agreement.pdf")
 
 
-def test_it_never_sends_from_another_gmail(home, monkeypatch):
+class FakeSMTP:
+    """Hostinger's SMTP server, faked: one password works; sent mail is kept."""
+    sent, logins = [], []
+
+    def __init__(self, host, port, timeout=None, context=None):
+        assert (host, port) == (mailer.SMTP_HOST, mailer.SMTP_PORT)
+
+    def login(self, user, pw):
+        import smtplib
+        FakeSMTP.logins.append(user)
+        if pw != "right":
+            raise smtplib.SMTPAuthenticationError(535, b"bad")
+
+    def sendmail(self, frm, to, raw):
+        FakeSMTP.sent.append((frm, to, raw))
+
+    def quit(self):
+        pass
+
+    close = quit
+
+
+class FakeIMAP:
+    appended = []
+
+    def __init__(self, host, port, timeout=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def login(self, user, pw):
+        pass
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "." "INBOX"', b'(\\HasNoChildren \\Sent) "." "INBOX.Sent"']
+
+    def append(self, box, flags, when, raw):
+        FakeIMAP.appended.append((box, raw))
+
+
+@pytest.fixture
+def hostinger(monkeypatch):
+    import imaplib
+    import smtplib
+    FakeSMTP.sent, FakeSMTP.logins, FakeIMAP.appended = [], [], []
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
+    saved = {}
+    monkeypatch.setattr(mailer, "password", lambda: saved.get("pw", ""))
+    real_run = mailer.subprocess.run
+
+    def keychain(cmd, **kw):  # the Keychain, faked: add-generic-password keeps it here
+        if cmd[:2] == ["security", "add-generic-password"]:
+            saved["pw"] = cmd[cmd.index("-w") + 1]
+            return None
+        return real_run(cmd, **kw)
+    monkeypatch.setattr(mailer.subprocess, "run", keychain)
+    return saved
+
+
+def test_sending_needs_the_mailbox_password_and_checks_it_first(home, hostinger):
+    assert mailer.status()["problem"].startswith("Kestrel doesn't have the mailbox password")
+    with pytest.raises(ValueError, match="didn't accept the password"):
+        mailer.save_password("wrong")
+    assert "pw" not in hostinger  # a wrong password is never kept
+    mailer.save_password("right")
+    assert hostinger["pw"] == "right" and mailer.status()["connected"] is True
+
+
+def test_it_sends_as_aman_through_hostinger_and_files_a_copy_in_sent(home, hostinger):
+    made(home)
+    hostinger["pw"] = "right"
+    e = mailer.draft(CLIENT, "welcome")
+    out = mailer.send(e["id"])
+    assert out["status"] == "sent" and out["message_id"].endswith("@trypigeon.in>")
+    (frm, to, raw), = FakeSMTP.sent
+    assert frm == "aman@trypigeon.in" and to == ["ishit@indicroots.in"] and FakeSMTP.logins[-1] == "aman@trypigeon.in"
+    assert [p.get_content_type() for p in email.message_from_bytes(raw).walk() if p.get_content_disposition() == "attachment"] == ["application/pdf"] * 2
+    assert FakeIMAP.appended == [('"INBOX.Sent"', raw)]
+
+
+def test_no_password_means_nothing_is_sent(home, hostinger):
     made(home)
     e = mailer.draft(CLIENT, "welcome")
-    monkeypatch.setattr(mailer, "connected_as", lambda: "someone@gmail.com")
-    sent = []
-    monkeypatch.setattr(mailer, "_gmail", lambda *a, **k: sent.append(a) or {})
-    with pytest.raises(RuntimeError, match="someone@gmail.com, not aman@trypigeon.in"):
+    with pytest.raises(RuntimeError, match="mailbox password"):
         mailer.send(e["id"])
-    assert sent == [] and mailer.get(e["id"])["status"] == "draft"
+    assert FakeSMTP.sent == [] and mailer.get(e["id"])["status"] == "draft"
 
 
 def test_the_app_keeps_the_contact_and_drafts_emails(app):
