@@ -637,6 +637,14 @@ def make_app() -> FastAPI:
     def v1_delete_todo(xid: int):
         return client().delete_todo(xid)
 
+    def documents_total() -> int:
+        try:
+            from . import documents
+            with documents.records().con() as con:
+                return con.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        except Exception:
+            return 0
+
     def recent_documents() -> list:
         try:
             from . import documents
@@ -680,7 +688,7 @@ def make_app() -> FastAPI:
                 "limits": {k: {"used": used.get(k, 0), "cap": lim.get(key)} for k, key in KINDS.items()},
                 "stuck": summary.get("stuck_claims", 0), "open_now": sum(1 for p in ps if p.get("running_here")),
                 "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"],
-                "todos": todos_now(c, tid), "documents": recent_documents()}
+                "todos": todos_now(c, tid), "documents": recent_documents(), "documents_total": documents_total()}
 
     # ---- live team activity, for the VS Code panel and Claude's tools
     @app.get("/v1/activity")

@@ -434,6 +434,8 @@ class Binding {
     else if (m.type === 'reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
     else if (m.type === 'openApp') vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${appPort()}/`));
     else if (m.type === 'openSheet') this.hub.openSheet(String(m.name || ''), String(m.url || ''));
+    else if (m.type === 'documents') this.hub.fleet.getJson('/v1/documents?limit=500').then(items => this.webview.postMessage({ type: 'documents', items }), () => {});
+    else if (m.type === 'revealDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf)), () => {});
     else if (m.type === 'openDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => this.hub.openDocument(d),
       e => vscode.window.showWarningMessage(`Couldn't open that document: ${e.message || e}`));
     else if (m.type === 'todo') { // the Home view's to-do list: add an item, or tick one off / back on (a person ticking it says "done by hand")

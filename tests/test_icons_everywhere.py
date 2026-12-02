@@ -69,10 +69,16 @@ def test_the_panel_is_readable_in_every_theme(browser, tmp_path, theme):
     d = dashboard_data()
     d["todos"] = TODOS
     page.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    page.wait_for_selector(".dni.on")
+    for sel in (".dsc.hot b", ".drow.now svg", ".dni.on span", ".otile b"):  # Overview, and the sidebar
+        assert page.evaluate(CONTRAST, sel) >= 4.5, (theme, sel)
+    page.click(".dni[data-sec='clients']")
+    for sel in (".dpill.live", ".db.pri", ".dstep.next .dnum"):
+        assert page.evaluate(CONTRAST, sel) >= 4.5, (theme, sel)
+    page.click(".dni[data-sec='todo']")
     page.wait_for_selector(".tl")
     page.click(".tg[data-g='done']")
-    for sel in (".dpill.live", ".db.pri", ".ti.done .tc", ".dstep.next .dnum", ".dsc.hot b", ".drow.now svg"):
-        assert page.evaluate(CONTRAST, sel) >= 4.5, (theme, sel)
+    assert page.evaluate(CONTRAST, ".ti.done .tc") >= 4.5, theme
     k = page.evaluate("() => { const r = document.querySelector('#view svg').getBoundingClientRect(); return [r.width, r.height]; }")
     assert k == [16, 16]  # 16 units on 16 pixels: sharp on ordinary screens too
     import os

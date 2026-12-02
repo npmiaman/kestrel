@@ -168,9 +168,14 @@ def dashboard_data():
             "at": now}
 
 
+def section(panel, sec):
+    panel.click(f".dni[data-sec='{sec}']")  # Home is a dashboard with a sidebar of sections
+
+
 def home(panel):
     panel.click("#view")
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", dashboard_data())
+    section(panel, "clients")
     panel.wait_for_selector("[data-client-card='Acme']")
 
 
@@ -188,10 +193,15 @@ def test_the_button_swaps_between_home_and_agent(panel):
 
 def test_the_dashboard_shows_clients_sessions_today_and_whats_live(panel):
     home(panel)
-    text = panel.inner_text("#dash")
-    for want in ("1\nrunning", "1/2\nopen browsers", "3/40\nDMs today", "1 browser has no proxy.", "B2B SaaS retainer",
-                 "2 browsers · 3 DMs today · 1 comment today", "Acme 1 Messaging u/bob", "No client", "Right now", "Acme 1 DMed u/alice"):
+    section(panel, "overview")
+    text = panel.inner_text(".dmain")
+    for want in ("1\nrunning", "1/2\nopen browsers", "3/40\nDMs today", "1 browser has no proxy.", "Right now", "Acme 1 DMed u/alice",
+                 "2\nclients"):
         assert want.lower() in text.lower(), want  # section headings are upper-cased by CSS
+    section(panel, "clients")
+    text = panel.inner_text(".dmain")
+    for want in ("B2B SaaS retainer", "2 browsers · 3 DMs today · 1 comment today", "Acme 1 Messaging u/bob", "No client"):
+        assert want.lower() in text.lower(), want
     assert panel.inner_text("[data-client-card='Acme'] .dpill") == "Running"
     assert "Acme 2" not in text  # sessions show once a card is opened
     panel.click("[data-client-card='Acme'] [data-act='toggle']")
@@ -286,6 +296,7 @@ def test_a_client_with_no_sessions_has_one_clear_next_step(panel):
     d = dashboard_data()
     d["clients"] = [dict(d["clients"][1], name="Ishit", id=3, sessions=[])]
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    section(panel, "clients")
     card = panel.locator("[data-client-card='Ishit']")
     card.wait_for()
     assert card.locator(".dpill").inner_text() == "No proxies"
@@ -300,6 +311,7 @@ def todo_home(panel, todos):
     d = dashboard_data()
     d["todos"] = todos
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    section(panel, "todo")
     panel.wait_for_selector(".tl")
 
 
@@ -353,3 +365,42 @@ def test_a_long_waiting_list_stays_one_line_until_opened(panel):
     assert panel.locator(".ti").count() == 18
     panel.click(".tg[data-g='waiting']")
     assert panel.locator(".ti").count() == 0
+
+
+
+# ---- Home as a dashboard: sidebar sections, documents in a folder per client ----
+DOCS = [{"id": 2, "kind": "invoice", "number": "PGN-2026-002", "client": "Acme", "date": "2026-12-02", "amount": 56050, "currency": "INR", "status": "sent", "missing": []},
+        {"id": 1, "kind": "agreement", "number": "AGR-2026-001", "client": "Acme", "date": "2026-12-01", "amount": None, "currency": "INR", "status": "signed", "missing": []},
+        {"id": 3, "kind": "invoice", "number": "PGN-2026-003", "client": "Northwind", "date": "2026-12-03", "amount": 100, "currency": "INR", "status": "draft", "missing": ["our GSTIN"]}]
+
+
+def test_the_sidebar_switches_sections_and_overview_links_to_them(panel):
+    panel.click("#view")
+    d = dashboard_data()
+    d["documents_total"] = 3
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    panel.wait_for_selector(".dni.on")
+    assert [panel.locator(".dni").nth(i).get_attribute("title") for i in range(5)] == ["Overview", "Clients", "Documents", "Chats", "To-do"]
+    assert panel.locator(".dni.on").get_attribute("title") == "Overview"
+    panel.click(".otile[data-sec='documents']")
+    assert panel.locator(".dni.on").get_attribute("title") == "Documents" and sent(panel, "documents")
+
+
+def test_documents_are_folders_per_client_and_open_a_preview(panel):
+    panel.click("#view")
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", dashboard_data())
+    section(panel, "documents")
+    panel.evaluate("items => window.postMessage({ type: 'documents', items }, '*')", DOCS)
+    panel.wait_for_selector(".dfold:has-text('Northwind')")
+    folders = panel.locator(".dfold")
+    assert [f.split("\n")[0] for f in folders.all_inner_texts()] == ["Acme", "Beta Co", "Northwind"]  # every client gets a folder
+    assert "1 invoice · 1 agreement" in folders.nth(0).inner_text() and "Empty" in folders.nth(1).inner_text()
+    folders.nth(0).click()
+    assert "Documents\nAcme" in panel.inner_text(".dcrumb").replace("  ", "")
+    assert panel.locator(".dmain .crow").count() == 2
+    panel.click(".dtab[data-kind='agreement']")
+    assert panel.locator(".dmain .crow").count() == 1 and "AGR-2026-001" in panel.inner_text(".dmain .crow")
+    panel.click(".dmain .crow")
+    assert sent(panel, "openDocument") == [{"type": "openDocument", "id": 1}]
+    panel.click("[data-act='docFolder'][data-folder='']")
+    assert panel.locator(".dfold").count() == 3

@@ -7,6 +7,8 @@
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
     file: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/>',
+    list: '<path d="M5.5 4.5h8M5.5 8h8M5.5 11.5h8M2.5 4.5h.5M2.5 8h.5M2.5 11.5h.5"/>',
+    agreement: '<path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h2.5"/>',
     folder: '<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>',
     snippet: '<path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5l3 3.5-3 3.5"/>',
     briefcase: '<rect x="2" y="5" width="12" height="8" rx="1"/><path d="M5.5 5V3.5h5V5M2 8.5h12"/>',
@@ -554,7 +556,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.20';
+  const UI_VERSION = '0.7.21';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -815,13 +817,14 @@
     const working = live ? live.working : d.working, recent = live ? live.events : d.recent;
     const used = k => d.limits[k] && d.limits[k].cap ? `${d.limits[k].used}/${d.limits[k].cap}` : String(d.today[k] || 0);
     const cell = (value, label, hot) => `<div class="dsc${String(value) === '0' ? ' zero' : ''}${hot ? ' hot' : ''}"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
-    let h = dashFlash ? `<div class="dflash">${gl('check', 13)}<span>${esc(dashFlash)}</span></div>` : '';
-    h += '<div class="dstrip">' + cell(working.length, 'running', working.length > 0) + cell(`${d.open_now}/${d.max_open}`, 'open browsers')
+    const flash = dashFlash ? `<div class="dflash">${gl('check', 13)}<span>${esc(dashFlash)}</span></div>` : ''; // shows on every section
+    let h = '<div class="dstrip">' + cell(working.length, 'running', working.length > 0) + cell(`${d.open_now}/${d.max_open}`, 'open browsers')
       + cell(used('dm'), 'DMs today') + cell(used('comment'), 'comments today') + cell(used('post'), 'posts today') + '</div>';
     const all = d.clients.flatMap(c => c.sessions).concat(d.unfiled);
     const noProxy = all.filter(x => !x.proxy).length;
     if (noProxy) h += `<div class="dwarn">${gl('warn', 13)}<span>${esc(plural(noProxy, 'browser'))} ${noProxy === 1 ? 'has' : 'have'} no proxy.</span></div>`;
     if (d.stuck) h += `<div class="dwarn">${gl('warn', 13)}<span>${esc(plural(d.stuck, 'task'))} got stuck. Close and reopen the browser that was doing it.</span></div>`;
+    const ovTop = h; h = '';
     h += `<div class="dh"><span>Clients</span><span class="sp"></span><button class="dl" data-act="newClient">${gl('plus', 12)} New client</button></div>`;
     if (!d.clients.length) h += `<div class="dempty"><b>No clients yet.</b> Add one to get started.<div class="dacts"><button class="db pri" data-act="newClient">${gl('plus', 12)} New client</button><button class="db" data-act="openApp">${gl('ext', 12)} Open Kestrel app</button></div></div>`;
     for (const c of d.clients) {
@@ -849,6 +852,7 @@
       </div>`;
     }
     if (d.unfiled.length) h += `<div class="dh"><span>No client</span></div><div class="dcard">${d.unfiled.map(x => { const [ic, txt, cls] = sessState(x); return `<div class="drow${cls}">${gl(ic, 12)}<span><b>${esc(x.name)}</b></span><span class="dside">${esc(txt)}</span></div>`; }).join('')}</div>`;
+    const secClients = h; h = '';
     // Claude's to-do list: the team's recurring operations, laid out like a to-do app. Today first; waiting / unscheduled / done fold away.
     const todos = d.todos || [];
     const by = st => todos.filter(t => t.state === st);
@@ -874,30 +878,86 @@
     h += todoAdding ? `<div class="tnew"><span class="tc ghost"></span><input id="todoNew" placeholder="What needs doing?" maxlength="200" aria-label="New to-do"><button class="db pri sm" data-act="todoSave">Add</button></div>`
       : `<button class="tadd" data-act="todoAdd">${gl('plus', 12)} Add a to-do</button>`;
     h += '</div>';
-    // Documents: the latest invoices and agreements; click one to see its preview.
-    const docs = d.documents || [];
-    const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    h += `<div class="dh"><span>Documents</span><span class="dsub">invoices and agreements</span><span class="sp"></span><button class="dl" data-act="newDoc">${gl('plus', 12)} New</button></div>`;
-    h += docs.length ? `<div class="dcard dchats">${docs.map(x => `<button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
-        + `<span class="cst">${gl('file', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${esc(x.kind === 'invoice' ? 'Invoice' : 'Agreement')} · ${esc(x.client)}</span>`
-        + `${x.missing ? `<span class="dmut cq warn">${x.missing} missing</span>` : ''}${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}`
-        + `<span class="dside">${esc(x.status)}</span></button>`).join('')}</div>`
-      : `<div class="dquiet">${gl('file', 12)} None yet. Ask Kestrel for an invoice or an agreement.</div>`;
-    // Chats: the most recent ones, straight from history (kept in the app's chats database); click one to open it.
-    const SHOW_CHATS = 6, chats = histItems.slice(0, SHOW_CHATS);
-    h += `<div class="dh"><span>Chats</span>${histItems.length ? `<span class="dsub">${histItems.length} saved</span>` : ''}<span class="sp"></span>`
-      + `${histItems.length > SHOW_CHATS ? `<button class="dl" data-act="allChats">All chats</button>` : ''}<button class="dl" data-act="newChat">${gl('plus', 12)} New chat</button></div>`;
-    h += chats.length ? `<div class="dcard dchats">${chats.map(c => `<button class="crow${c.id === chatId ? ' cur' : ''}" data-act="openChat" data-chat="${esc(c.id)}" title="Open this chat">`
-        + `${c.running ? `<span class="cst spin">${gl('spark', 12)}</span>` : `<span class="cst">${gl('chat', 12)}</span>`}`
-        + `<span class="ct">${esc(c.title || 'Untitled')}</span>`
-        + `${c.client ? `<span class="dmut cc">${esc(c.client)}</span>` : ''}${c.queued ? `<span class="dmut cq">${c.queued} queued</span>` : ''}`
-        + `<span class="dside">${c.running ? 'working' : esc(ago(c.updated))}</span></button>`).join('')}</div>`
-      : `<div class="dquiet">${gl('chat', 12)} No chats yet. Start one and it shows up here.</div>`;
+    const secTodo = h; h = '';
+    h += docsSection(d);
+    const secDocs = h; h = '';
+    h += chatsSection();
+    const secChats = h; h = '';
     h += '<div class="dh"><span>Right now</span></div>';
     const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
       .concat((recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`));
     h += items.length ? `<div class="dcard">${items.join('')}</div>` : `<div class="dquiet">${gl('dot', 8)} Nothing is running.</div>`;
-    dash.innerHTML = h;
+    const counts = { clients: d.clients.length, documents: allDocs ? allDocs.length : (d.documents_total ?? (d.documents || []).length), chats: histItems.length, todo: due.length };
+    const tile = (sec, n, label) => `<button class="otile" data-act="section" data-sec="${sec}"><b>${n}</b><span>${esc(label)}</span></button>`;
+    const overview = ovTop + `<div class="otiles">${tile('clients', counts.clients, counts.clients === 1 ? 'client' : 'clients')}`
+      + `${tile('documents', counts.documents, counts.documents === 1 ? 'document' : 'documents')}${tile('chats', counts.chats, counts.chats === 1 ? 'chat' : 'chats')}`
+      + `${tile('todo', due.length, 'to-dos due')}</div>` + h;
+    const body = { overview, clients: secClients, documents: secDocs, chats: secChats, todo: secTodo }[section] || overview;
+    dash.innerHTML = `<div class="dwrap"><nav class="dnav" aria-label="Sections">${SECTIONS.map(x => `<button class="dni${x.id === section ? ' on' : ''}" data-act="section" data-sec="${x.id}" title="${esc(x.label)}"${x.id === section ? ' aria-current="page"' : ''}>`
+      + `${gl(x.icon, 14)}<span>${esc(x.label)}</span>${counts[x.id] ? `<i>${counts[x.id]}</i>` : ''}</button>`).join('')}</nav><div class="dmain">${flash}${body}</div></div>`;
+  }
+
+  // ---- the Home dashboard's sections: one line each in SECTIONS (new parts go here), and a renderer per section.
+  const SECTIONS = [
+    { id: 'overview', label: 'Overview', icon: 'home' }, { id: 'clients', label: 'Clients', icon: 'briefcase' },
+    { id: 'documents', label: 'Documents', icon: 'folder' }, { id: 'chats', label: 'Chats', icon: 'chat' }, { id: 'todo', label: 'To-do', icon: 'list' },
+  ];
+  let section = (vscode.getState() || {}).section || 'overview', allDocs = null, docFolder = null, docKind = 'all', chatQ = '';
+  function goSection(sec) {
+    section = SECTIONS.some(x => x.id === sec) ? sec : 'overview';
+    vscode.setState({ ...(vscode.getState() || {}), section });
+    if (section === 'documents') vscode.postMessage({ type: 'documents' });
+    renderDash(); dash.scrollTop = 0;
+  }
+  handlers.documents = m => { allDocs = m.items || []; if (view === 'home') renderDash(); };
+  const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const docRow = x => `<button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
+    + `<span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'}</span>`
+    + `${x.missing && (x.missing.length || x.missing > 0) ? `<span class="dmut cq warn">${Array.isArray(x.missing) ? x.missing.length : x.missing} missing</span>` : ''}`
+    + `${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}<span class="dmut cc">${esc(x.date || '')}</span>`
+    + `<span class="dpill st-${esc(x.status)}">${esc(x.status)}</span></button>`;
+  // Documents: a folder per client (every client has one, even before its first document); inside, invoices and agreements.
+  function docsSection(d) {
+    const docs = allDocs || d.documents || [];
+    const names = [...new Set(d.clients.map(c => c.name).concat(docs.map(x => x.client)))].sort((a, b) => a.localeCompare(b));
+    const byClient = n => docs.filter(x => x.client.toLowerCase() === n.toLowerCase());
+    if (docFolder && names.some(n => n === docFolder)) {
+      const mine = byClient(docFolder), shown = mine.filter(x => docKind === 'all' || x.kind === docKind);
+      const tab = (k, label, n) => `<button class="dtab${docKind === k ? ' on' : ''}" data-act="docKind" data-kind="${k}">${esc(label)} <i>${n}</i></button>`;
+      let h = `<div class="dcrumb"><button class="dl" data-act="docFolder" data-folder="">${gl('folder', 12)} Documents</button><span>${gl('chev', 10)}</span><b>${esc(docFolder)}</b><span class="sp"></span>`
+        + `${mine.length ? `<button class="dl" data-act="revealDocs" data-doc="${mine[0].id}">${gl('ext', 12)} Show in Finder</button>` : ''}</div>`;
+      h += `<div class="dtabs">${tab('all', 'All', mine.length)}${tab('invoice', 'Invoices', mine.filter(x => x.kind === 'invoice').length)}${tab('agreement', 'Agreements', mine.filter(x => x.kind === 'agreement').length)}`
+        + `<span class="sp"></span><button class="db sm" data-act="newDoc" data-kind="invoice" data-client="${esc(docFolder)}">${gl('plus', 10)} Invoice</button>`
+        + `<button class="db sm" data-act="newDoc" data-kind="agreement" data-client="${esc(docFolder)}">${gl('plus', 10)} Agreement</button></div>`;
+      const unpaid = mine.filter(x => x.kind === 'invoice' && (x.status === 'sent' || x.status === 'draft'));
+      if (unpaid.length) h += `<div class="dquiet">${gl('file', 12)} ${unpaid.length} unpaid invoice${unpaid.length === 1 ? '' : 's'} · ${esc(fmtAmt(unpaid.reduce((a, x) => a + (x.amount || 0), 0), unpaid[0].currency))}</div>`;
+      h += shown.length ? `<div class="dcard dchats">${shown.map(docRow).join('')}</div>`
+        : `<div class="dquiet">${gl('file', 12)} No ${docKind === 'all' ? 'documents' : docKind + 's'} for ${esc(docFolder)} yet.</div>`;
+      return h;
+    }
+    let h = `<div class="dh"><span>Documents</span><span class="dsub">a folder for each client</span><span class="sp"></span><button class="dl" data-act="newDoc" data-kind="invoice">${gl('plus', 12)} New</button></div>`;
+    if (!names.length) return h + `<div class="dquiet">${gl('folder', 12)} No clients or documents yet.</div>`;
+    h += '<div class="dfolders">' + names.map(n => {
+      const mine = byClient(n), inv = mine.filter(x => x.kind === 'invoice').length, agr = mine.length - inv;
+      const last = mine.map(x => x.date).sort().pop();
+      return `<button class="dfold" data-act="docFolder" data-folder="${esc(n)}" title="Open ${esc(n)}'s folder">${gl('folder', 18)}<b>${esc(n)}</b>`
+        + `<span>${mine.length ? [inv ? `${inv} invoice${inv === 1 ? '' : 's'}` : '', agr ? `${agr} agreement${agr === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') : 'Empty'}</span>`
+        + `${last ? `<span class="dmut">Last: ${esc(last)}</span>` : ''}</button>`;
+    }).join('') + '</div>';
+    return h;
+  }
+  // Chats: every saved chat, newest first, with a search box.
+  function chatsSection() {
+    const items = histItems.filter(c => !chatQ || (c.title || '').toLowerCase().includes(chatQ.toLowerCase()) || (c.client || '').toLowerCase().includes(chatQ.toLowerCase()));
+    let h = `<div class="dh"><span>Chats</span>${histItems.length ? `<span class="dsub">${histItems.length} saved</span>` : ''}<span class="sp"></span><button class="dl" data-act="newChat">${gl('plus', 12)} New chat</button></div>`;
+    if (histItems.length > 6) h += `<input id="chatQ" class="dsearch" placeholder="Search chats…" value="${esc(chatQ)}" aria-label="Search chats">`;
+    h += items.length ? `<div class="dcard dchats">${items.map(c => `<button class="crow${c.id === chatId ? ' cur' : ''}" data-act="openChat" data-chat="${esc(c.id)}" title="Open this chat">`
+        + `${c.running ? `<span class="cst spin">${gl('spark', 12)}</span>` : `<span class="cst">${gl('chat', 12)}</span>`}`
+        + `<span class="ct">${esc(c.title || 'Untitled')}</span>`
+        + `${c.client ? `<span class="dmut cc">${esc(c.client)}</span>` : ''}${c.queued ? `<span class="dmut cq">${c.queued} queued</span>` : ''}`
+        + `<span class="dside">${c.running ? 'working' : esc(ago(c.updated))}</span></button>`).join('')}</div>`
+      : `<div class="dquiet">${gl('chat', 12)} ${histItems.length ? 'No chats match.' : 'No chats yet. Start one and it shows up here.'}</div>`;
+    return h;
   }
   // ---- "Add sessions": paste the proxy list here; it goes from this panel to Kestrel, never through the chat
   const modal = document.getElementById('modal'), mprox = document.getElementById('mproxies'), mname = document.getElementById('mname');
@@ -954,7 +1014,15 @@
     else if (act === 'newClient') { setView('agent'); input.value = '/client new '; input.focus(); input.dispatchEvent(new Event('input')); }
     else if (act === 'openApp') vscode.postMessage({ type: 'openApp' });
     else if (act === 'openDoc') vscode.postMessage({ type: 'openDocument', id: Number(b.dataset.doc) });
-    else if (act === 'newDoc') { setView('agent'); input.value = 'Make an invoice for '; input.focus(); input.dispatchEvent(new Event('input')); input.setSelectionRange(input.value.length, input.value.length); }
+    else if (act === 'newDoc') {
+      const who = b.dataset.client ? `${b.dataset.client}` : '';
+      setView('agent'); input.value = `Make ${b.dataset.kind === 'agreement' ? 'an agreement with' : 'an invoice for'} ${who}${who ? ': ' : ''}`;
+      input.focus(); input.dispatchEvent(new Event('input')); input.setSelectionRange(input.value.length, input.value.length);
+    }
+    else if (act === 'section') goSection(b.dataset.sec);
+    else if (act === 'docFolder') { docFolder = b.dataset.folder || null; docKind = 'all'; vscode.postMessage({ type: 'documents' }); renderDash(); dash.scrollTop = 0; }
+    else if (act === 'docKind') { docKind = b.dataset.kind; renderDash(); }
+    else if (act === 'revealDocs') vscode.postMessage({ type: 'revealDocument', id: Number(b.dataset.doc) });
     else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }
     else if (act === 'allChats') { setView('agent'); openHist(); }
     else if (act === 'newChat') { vscode.postMessage({ type: 'new' }); setView('agent'); input.focus(); }
@@ -969,7 +1037,12 @@
     else if (act === 'todoRun') { pickClient(null); setView('agent'); input.value = "Go through today's to-do list."; input.dispatchEvent(new Event('input')); }
   });
   dash.addEventListener('keydown', e => { if (e.target.id === 'todoNew' && e.key === 'Enter') { e.preventDefault(); dash.querySelector('[data-act="todoSave"]').click(); } if (e.target.id === 'todoNew' && e.key === 'Escape') { todoAdding = false; renderDash(); } });
-  handlers.dashboard = m => { if (m.error) dashErr = m.error; else { dashData = m.data; dashErr = ''; } if (view === 'home') renderDash(); };
+  handlers.dashboard = m => {
+    if (m.error) dashErr = m.error; else { dashData = m.data; dashErr = ''; }
+    if (view === 'home' && section === 'documents') vscode.postMessage({ type: 'documents' });
+    if (view === 'home' && !(document.activeElement && document.activeElement.id === 'chatQ')) renderDash(); // don't steal the search box mid-typing
+  };
+  dash.addEventListener('input', e => { if (e.target.id !== 'chatQ') return; chatQ = e.target.value; const pos = e.target.selectionStart; renderDash(); const q = document.getElementById('chatQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
   const onActivity = handlers.activity;
   handlers.activity = m => { onActivity(m); if (view === 'home' && dashData) renderDash(); };
 
