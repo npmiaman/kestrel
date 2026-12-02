@@ -80,7 +80,7 @@
         <button class="go" id="go" title="Send">${gl('up', 14)}</button></div></div>
     <div id="modeMenu" hidden></div>
     <div id="atMenu" class="pop at" hidden></div><div id="plusMenu" class="pop" hidden></div><div id="slashMenu" class="pop" hidden></div><div id="modelMenu" class="pop" hidden></div><div id="clientMenu" class="pop" hidden></div></footer>
-    <div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Image viewer"><div class="vbox"><div class="vhd"><span class="vt"></span><button class="ib" data-vclose aria-label="Close">${gl('x', 13)}</button></div><img alt=""></div></div>
+    <div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Image viewer"><div class="vbox"><div class="vhd"><span class="vt"></span><button class="ib" data-vclose aria-label="Close">${gl('x', 13)}</button></div></div></div>
     <div id="dropzone" hidden><div class="dzin">${gl('upload', 22)}<b>Drop to attach</b><span>Images, PDFs, Word, Excel, PowerPoint, text, any file</span></div></div>`;
   const log = document.getElementById('log'), input = document.getElementById('in'), go = document.getElementById('go');
   let lastFailed = false, running = false, cur = null, working = null, cards = {}, hidden = {};
@@ -307,13 +307,14 @@
     const c = e.target.closest && e.target.closest('[data-open]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openChip(c); }
   }, true);
   const viewer = document.getElementById('viewer');
-  function closeViewer() { viewer.hidden = true; viewer.querySelector('img').removeAttribute('src'); }
+  function closeViewer() { viewer.hidden = true; const img = viewer.querySelector('img'); if (img) img.remove(); } // no empty <img> left behind
   viewer.addEventListener('click', e => { if (e.target === viewer || e.target.closest('[data-vclose]')) closeViewer(); });
 
   const handlers = {
     imageView(m) {
       viewer.querySelector('.vt').textContent = m.label || '';
-      const img = viewer.querySelector('img'); img.src = m.src; img.alt = m.label || 'Attached image';
+      const old = viewer.querySelector('img'); if (old) old.remove();
+      const img = document.createElement('img'); img.src = m.src; img.alt = m.label || 'Attached image'; viewer.querySelector('.vbox').appendChild(img);
       viewer.hidden = false; viewer.querySelector('[data-vclose]').focus();
     },
     title(m) { setTitle(m.title); },
