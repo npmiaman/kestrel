@@ -49,9 +49,11 @@ def test_the_invoice_reads_like_pigeons_own(home):
                  "Due Date: December 01, 2026", "Sub-Total", "Processing Fee", "00.00", "Total", "Contact", "Payment Info",
                  "Beneficiary: SAMPLE NAME", "IFSC: SMPL0000001", "SWIFT/BIC: SMPLINBB"):
         assert want in t, want
-    assert "GST" not in t and a["missing"] == [] and a["amount"] == 3000  # no tax line unless we charge tax
-    b = d.make_invoice("Acme", [{"description": "Setup", "quantity": 2, "rate": 500}], processing_fee=50, tax_rate=18, date="2026-12-05")
-    assert b["number"] == "36917" and b["amount"] == 1000 + 50 + 180 and "GST 18%" in text_of(b["path"])
+    assert "GST" not in t and "Tax" not in t and a["missing"] == [] and a["amount"] == 3000  # Pigeon charges no GST, ever
+    b = d.make_invoice("Acme", [{"description": "Setup", "quantity": 2, "rate": 500}], processing_fee=50, date="2026-12-05")
+    assert b["number"] == "36917" and b["amount"] == 1000 + 50 and "GST" not in text_of(b["path"])
+    with pytest.raises(TypeError):  # there is no tax option to pass
+        d.make_invoice("Acme", [{"description": "x", "rate": 1}], tax_rate=18)
     assert b["data"]["due"] == "2026-12-12"  # 7 days by default
     with pytest.raises(ValueError, match="already a document numbered 36917"):
         d.make_invoice("Acme", [{"description": "x", "rate": 1}], number="36917")
@@ -103,7 +105,10 @@ def test_status_follows_the_document_kind(home):
 def test_billing_rejects_unknown_fields(home):
     with pytest.raises(ValueError, match="unknown billing field"):
         d.set_billing({"favourite_colour": "blue"})
-    assert d.set_billing({"gstin": "X"})["gstin"] == "X" and d.billing()["tax_rate"] == 0 and d.billing()["name"] == "Pigeon"
+    for gone in ("gstin", "tax_rate", "tax_label"):  # no tax settings at all
+        with pytest.raises(ValueError, match="unknown billing field"):
+            d.set_billing({gone: "x"})
+    assert d.set_billing({"upi": "x@upi"})["upi"] == "x@upi" and d.billing()["name"] == "Pigeon"
 
 
 def test_the_app_makes_lists_and_previews_documents(home):
@@ -111,7 +116,7 @@ def test_the_app_makes_lists_and_previews_documents(home):
     app = TestClient(make_app(), base_url="http://127.0.0.1")
     h = {"X-API-Key": api_key()}
     assert "bank_account_number" in app.get("/v1/billing", headers=h).json()["missing"]
-    assert app.put("/v1/billing", json=US, headers=h).json()["missing"] == ["upi", "gstin"]
+    assert app.put("/v1/billing", json=US, headers=h).json()["missing"] == ["upi"]
     r = app.post("/v1/documents/invoice", json={"client": "Ishit", "items": [{"description": "Pilot", "rate": 40000}], "client_company": "Ishit Co"}, headers=h)
     assert r.status_code == 200, r.text
     doc = r.json()

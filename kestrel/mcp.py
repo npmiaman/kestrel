@@ -778,7 +778,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for the clients of the person you're talking to (their agency; speak to them as \"you\", their business as \"we\"/\"our\", never \"the agency\"). Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -905,25 +905,26 @@ def register(srv, backend: Backend) -> None:
     @tool
     def billing_details(updates: dict | None = None) -> dict:
         """Our details printed on every invoice (contact phone, email, address; beneficiary, bank, account number, IFSC,
-        SWIFT/BIC, UPI; GSTIN only if registered; tax rate, payment days, first invoice number). No arguments: read them and see
+        SWIFT/BIC, UPI; payment days, first invoice number). No arguments: read them and see
         what's missing. updates: {field: value} to save the ones the person gives you."""
         return b.billing_details(updates)
 
     @tool
     def invoice_create(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
-                       client_email: str = "", client_gstin: str = "", date: str = "", due_date: str = "", due_days: int | None = None,
-                       processing_fee: float = 0, tax_rate: float | None = None, number: str = "", notes: str = "",
+                       client_email: str = "", date: str = "", due_date: str = "", due_days: int | None = None,
+                       processing_fee: float = 0, number: str = "", notes: str = "",
                        currency: str = "", replace: bool = False) -> dict:
         """Make Pigeon's invoice (PDF, Pigeon's own layout) and open its preview for the person. items: [{"description",
         "quantity" (default 1), "rate"}], e.g. [{"description": "Pigeon 6 Week Pilot", "quantity": 1, "rate": 3000}].
         Billed to: client_company (the legal name, as they write it), client_phone, client_address. date / due_date:
-        YYYY-MM-DD (default today, and due after our payment days). No tax line unless our tax rate or tax_rate says so.
+        YYYY-MM-DD (default today, and due after our payment days). Pigeon doesn't charge GST or any tax: never add it, never
+        ask about it; the amount is the full amount.
         Numbers run in order by themselves. currency: e.g. "USD" for this invoice (default ours, INR). To fix a draft, pass its
         number with replace=True: it's remade under the same number. Ask for what you don't know; anything still missing comes
         back in `missing`."""
         return b.invoice_create(client=client, items=items, client_company=client_company, client_phone=client_phone,
-                                client_address=client_address, client_email=client_email, client_gstin=client_gstin, date=date,
-                                due_date=due_date, due_days=due_days, processing_fee=processing_fee, tax_rate=tax_rate, number=number,
+                                client_address=client_address, client_email=client_email, date=date,
+                                due_date=due_date, due_days=due_days, processing_fee=processing_fee, number=number,
                                 notes=notes, currency=currency, replace=replace)
 
     @tool

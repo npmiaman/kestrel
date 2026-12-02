@@ -26,11 +26,11 @@ LOGO = TEMPLATES / "pigeon.png"
 BILLING_FIELDS = {  # our side, filled in once; every document reads these
     "name": "Business name", "phone": "Contact phone", "email": "Contact email", "address": "Contact address",
     "bank_account_name": "Beneficiary (account holder)", "bank_name": "Bank", "bank_account_number": "Account number",
-    "bank_ifsc": "IFSC", "bank_swift": "SWIFT/BIC", "upi": "UPI ID", "gstin": "GSTIN (only if registered)",
-    "currency": "Currency", "tax_label": "Tax name (e.g. GST)", "tax_rate": "Tax rate % (0 = no tax line)",
+    "bank_ifsc": "IFSC", "bank_swift": "SWIFT/BIC", "upi": "UPI ID", "currency": "Currency",
     "payment_terms_days": "Invoice due after (days)", "invoice_start": "First invoice number, when there are none yet",
 }
-DEFAULTS = {"name": "Pigeon", "currency": "INR", "tax_label": "GST", "tax_rate": 0, "payment_terms_days": 7, "invoice_start": 36916}
+DEFAULTS = {"name": "Pigeon", "currency": "INR", "payment_terms_days": 7, "invoice_start": 36916}
+# Pigeon doesn't charge GST or any other tax: invoices are the amount and nothing else (Aman, 2 Dec 2026). No tax lines, no GSTINs.
 WEEKS = (4, 6)  # the agreement's weeks box offers these two
 
 
@@ -324,8 +324,8 @@ def _invoice_font(pdf):
 
 # ---- the invoice: Aman's layout, in mm on A4 ---------------------------------------------------------------------------
 def make_invoice(client: str, items: list[dict], client_company: str = "", client_phone: str = "", client_address: str = "",
-                 client_email: str = "", client_gstin: str = "", date: str | None = None, due_date: str | None = None,
-                 due_days: int | None = None, processing_fee: float = 0, tax_rate: float | None = None, number: str = "",
+                 client_email: str = "", date: str | None = None, due_date: str | None = None,
+                 due_days: int | None = None, processing_fee: float = 0, number: str = "",
                  notes: str = "", period: str = "", currency: str = "", replace: bool = False) -> dict:
     """Make Pigeon's invoice PDF. items: [{description, quantity (default 1), rate}] (amount = quantity x rate). currency: this
     invoice's (e.g. "USD"), default ours. replace=True with a number remakes that invoice while it's still a draft (same
@@ -351,9 +351,7 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
     due = day(due_date) if due_date else on + dt.timedelta(days=int(b.get("payment_terms_days") if due_days is None else due_days))
     sub = round(sum(x["amount"] for x in lines), 2)
     fee = round(float(processing_fee or 0), 2)
-    rate_pct = float(b.get("tax_rate") if tax_rate is None else tax_rate)
-    tax = round(sub * rate_pct / 100, 2)
-    total = round(sub + fee + tax, 2)
+    total = round(sub + fee, 2)  # no tax: Pigeon doesn't charge GST
     for k, label in (("phone", "our contact phone"), ("email", "our contact email"), ("address", "our address"),
                      ("bank_account_name", "the beneficiary"), ("bank_name", "our bank"), ("bank_account_number", "our account number"),
                      ("bank_ifsc", "our IFSC")):
@@ -393,8 +391,6 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
         who = [client_company or client]
         if client_phone:
             who.append(f"Phone: {client_phone}")
-        if client_gstin:
-            who.append(f"GSTIN: {client_gstin}")
         for line in who:
             text(110.3, y, line, 11.5)
             y += 8.6
@@ -423,8 +419,6 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
         y = bottom + 7.8
         text(L, y, f"Due Date: {due.strftime('%B %d, %Y')}", 11.5)
         rows = [("Sub-Total", amount(sub, cur), False), ("Processing Fee", amount(fee, cur) if fee else "00.00", False)]
-        if tax:
-            rows.append((f"{b.get('tax_label') or 'Tax'} {rate_pct:g}%", amount(tax, cur), False))
         rows.append(("Total", amount(total, cur), True))
         for k, v, bold in rows:
             text(R, y, k, 11.5, bold)
@@ -441,7 +435,7 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
                 cy += 7.1
         py = y + 9.6
         for k, v in (("Beneficiary", b.get("bank_account_name")), ("Bank", b.get("bank_name")), ("Account No.", b.get("bank_account_number")),
-                     ("IFSC", b.get("bank_ifsc")), ("SWIFT/BIC", b.get("bank_swift")), ("UPI", b.get("upi")), ("GSTIN", b.get("gstin"))):
+                     ("IFSC", b.get("bank_ifsc")), ("SWIFT/BIC", b.get("bank_swift")), ("UPI", b.get("upi"))):
             if v:
                 text(R, py, f"{k}: {v}", 9.8)
                 py += 5.75
@@ -455,8 +449,8 @@ def make_invoice(client: str, items: list[dict], client_company: str = "", clien
         path = folder / file_name("invoice", num, client_company or client, on)
         pdf.output(str(path))
         data = {"client": client, "client_company": client_company, "client_phone": client_phone, "client_address": client_address,
-                "client_email": client_email, "client_gstin": client_gstin, "items": lines, "date": on.isoformat(), "due": due.isoformat(),
-                "subtotal": sub, "processing_fee": fee, "tax_rate": rate_pct, "tax": tax, "total": total, "notes": notes, "period": period}
+                "client_email": client_email, "items": lines, "date": on.isoformat(), "due": due.isoformat(),
+                "subtotal": sub, "processing_fee": fee, "total": total, "notes": notes, "period": period}
         did = _save(db, c, "invoice", num, client, on, path, total, cur, data, missing)
     return db.get(did)
 
