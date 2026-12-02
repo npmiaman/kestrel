@@ -173,14 +173,19 @@ def file_name(kind: str, number: str, party: str, on: dt.date) -> str:
     return f"{kind.capitalize()}_{number}_{who}_{on.isoformat()}.pdf"
 
 
-def preview(path: str | Path, scale: float = 1.6) -> list[Path]:
-    """PNG images of a document's pages (for the preview in Kestrel), made once and kept next to the PDFs in .previews/."""
+def preview(path: str | Path, scale: float = 3.0) -> list[Path]:
+    """PNG images of a document's pages (for the preview in Kestrel), made once and kept next to the PDFs in .previews/. Rendered at
+    3x (about 1800 px across an A4 page) so the preview stays sharp when zoomed in."""
     import pypdfium2 as pdfium
     path = Path(path)
     out = path.parent / ".previews"
     out.mkdir(exist_ok=True)
     stem = path.stem
-    done = sorted(out.glob(f"{stem}-p*.png"), key=lambda p: int(p.stem.rsplit("-p", 1)[1]))
+    tag = f"@{scale:g}x"
+    for old in out.glob(f"{stem}-p*.png"):  # previews made at another size (older versions made them small)
+        if not old.stem.endswith(tag):
+            old.unlink()
+    done = sorted(out.glob(f"{stem}-p*{tag}.png"), key=lambda p: int(p.stem.rsplit("-p", 1)[1].split("@")[0]))
     if done and all(p.stat().st_mtime >= path.stat().st_mtime for p in done):
         return done
     for p in done:
@@ -190,7 +195,7 @@ def preview(path: str | Path, scale: float = 1.6) -> list[Path]:
         pages = []
         for i in range(len(doc)):
             img = doc[i].render(scale=scale).to_pil()
-            p = out / f"{stem}-p{i + 1}.png"
+            p = out / f"{stem}-p{i + 1}{tag}.png"
             img.save(p, optimize=True)
             pages.append(p)
         return pages

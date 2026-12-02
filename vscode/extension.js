@@ -765,26 +765,69 @@ class Hub {
 
 function documentHtml(d, pages, nonce) {
   const e = x => String(x ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const imgs = pages.map((p, i) => `<img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}" alt="Page ${i + 1} of ${e(d.file_name)}">`).join('');
+  const imgs = pages.map((p, i) => `<img src="data:image/png;base64,${fs.readFileSync(p).toString('base64')}" alt="Page ${i + 1} of ${e(d.file_name)}" draggable="false">`).join('');
   const miss = (d.missing || []).length ? `<div class="miss">Missing: ${e(d.missing.join(', '))}. Ask Kestrel to fill them in and make it again.</div>` : '';
   const ico = path => `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${path}</svg>`;
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
-<style>html,body{margin:0;background:var(--vscode-editor-background);color:var(--vscode-foreground);font:13px var(--vscode-font-family)}
-.bar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 12px;border-bottom:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background)}
-.bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar .st{opacity:.65;white-space:nowrap}.sp{flex:1}
+<style>html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground);font:13px var(--vscode-font-family)}
+body{display:flex;flex-direction:column}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 12px;border-bottom:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background)}
+.bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}.bar .st{opacity:.65;white-space:nowrap}.sp{flex:1}
 button{display:inline-flex;align-items:center;gap:6px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:4px 10px;font:inherit;cursor:pointer;white-space:nowrap}
 button:hover{background:var(--vscode-button-secondaryHoverBackground)}
-.miss{margin:12px auto 0;max-width:820px;padding:8px 12px;border-radius:6px;border:1px solid var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
-.pages{display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px}
-.pages img{display:block;width:min(820px,100%);height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.35);border-radius:2px}
+.zoom{display:inline-flex;align-items:center;gap:2px}.zoom button{padding:4px 8px;min-width:28px;justify-content:center}
+#pct{min-width:52px;justify-content:center;font-variant-numeric:tabular-nums}
+.miss{margin:10px 12px 0;padding:8px 12px;border-radius:6px;border:1px solid var(--vscode-editorWarning-foreground,#c90);color:var(--vscode-editorWarning-foreground,#c90)}
+#view{flex:1;overflow:auto;padding:16px}
+.pages{display:flex;flex-direction:column;gap:16px;width:max-content;min-width:100%;align-items:center}
+.pages img{display:block;height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.35);border-radius:2px;user-select:none}
 .none{padding:40px;text-align:center;opacity:.7}</style></head><body>
 <div class="bar"><b>${e(d.file_name || d.number)}</b><span class="st">${e([d.kind, d.status, pages.length ? `${pages.length} page${pages.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span><div class="sp"></div>
+<span class="zoom" role="group" aria-label="Zoom"><button id="out" title="Zoom out (Ctrl/Cmd -)" aria-label="Zoom out">${ico('<path d="M3.5 8h9"/>')}</button><button id="pct" title="Back to fit (Ctrl/Cmd 0)">Fit</button><button id="in" title="Zoom in (Ctrl/Cmd +)" aria-label="Zoom in">${ico('<path d="M3.5 8h9M8 3.5v9"/>')}</button></span>
 <button id="pdf">${ico('<path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/>')}Open PDF</button>
 <button id="reveal">${ico('<path d="M2 4.5h4l1.2 1.5H14v7H2z"/>')}Show in Finder</button></div>${miss}
-<div class="pages">${imgs || '<div class="none">No preview: the PDF is missing. Ask Kestrel to make it again.</div>'}</div>
-<script nonce="${nonce}">const vs=acquireVsCodeApi();document.getElementById('pdf').onclick=()=>vs.postMessage({type:'openPdf'});
-document.getElementById('reveal').onclick=()=>vs.postMessage({type:'reveal'});</script></body></html>`;
+<div id="view"><div class="pages">${imgs || '<div class="none">No preview: the PDF is missing. Ask Kestrel to make it again.</div>'}</div></div>
+<script nonce="${nonce}">
+const vs = acquireVsCodeApi();
+document.getElementById('pdf').onclick = () => vs.postMessage({ type: 'openPdf' });
+document.getElementById('reveal').onclick = () => vs.postMessage({ type: 'reveal' });
+// Zoom: 1 = the page fits the tab's width (up to 820 px). Buttons, Ctrl/Cmd +/-/0, Ctrl/Cmd + scroll or a trackpad pinch,
+// and double-click a page (to 200% and back). The point under the cursor (or the middle) stays put while zooming.
+const view = document.getElementById('view'), pct = document.getElementById('pct'), imgs = [...document.querySelectorAll('.pages img')];
+const MIN = 0.5, MAX = 4, STEPS = [0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+let z = (vs.getState() || {}).z || 1;
+const fitWidth = () => Math.min(820, Math.max(200, view.clientWidth - 32));
+function apply(next, cx, cy) {
+  next = Math.min(MAX, Math.max(MIN, next));
+  const r = view.getBoundingClientRect(), px = cx ?? r.width / 2, py = cy ?? r.height / 2;
+  const fx = (view.scrollLeft + px) / Math.max(1, view.scrollWidth), fy = (view.scrollTop + py) / Math.max(1, view.scrollHeight);
+  z = next;
+  for (const i of imgs) i.style.width = Math.round(fitWidth() * z) + 'px';
+  view.scrollLeft = fx * view.scrollWidth - px; view.scrollTop = fy * view.scrollHeight - py;
+  pct.textContent = z === 1 ? 'Fit' : Math.round(z * 100) + '%';
+  vs.setState({ ...(vs.getState() || {}), z });
+}
+const step = dir => dir > 0 ? (STEPS.find(s => s > z + 1e-6) ?? MAX) : ([...STEPS].reverse().find(s => s < z - 1e-6) ?? MIN); // next stop up or down
+document.getElementById('in').onclick = () => apply(step(1));
+document.getElementById('out').onclick = () => apply(step(-1));
+pct.onclick = () => apply(1);
+view.addEventListener('wheel', ev => { // a trackpad pinch arrives as a wheel event with ctrlKey
+  if (!ev.ctrlKey && !ev.metaKey) return;
+  ev.preventDefault();
+  const r = view.getBoundingClientRect();
+  apply(z * Math.exp(-Math.max(-30, Math.min(30, ev.deltaY)) * 0.01), ev.clientX - r.left, ev.clientY - r.top); // capped: a wheel notch is ~1.35x
+}, { passive: false });
+view.addEventListener('dblclick', ev => { const r = view.getBoundingClientRect(); apply(z < 1.9 ? 2 : 1, ev.clientX - r.left, ev.clientY - r.top); });
+window.addEventListener('keydown', ev => {
+  if (!(ev.ctrlKey || ev.metaKey)) return;
+  if (ev.key === '=' || ev.key === '+') { ev.preventDefault(); apply(step(1)); }
+  else if (ev.key === '-') { ev.preventDefault(); apply(step(-1)); }
+  else if (ev.key === '0') { ev.preventDefault(); apply(1); }
+});
+window.addEventListener('resize', () => apply(z));
+apply(z);
+</script></body></html>`;
 }
 
 function sheetHtml(name, s, nonce) {

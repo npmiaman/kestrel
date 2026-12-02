@@ -58,6 +58,8 @@ def test_an_agreement_fills_the_template_and_signs_off(home):
     assert Path(g["path"]).name == "Agreement_AGR-2026-001_Indic-Roots-Pvt-Ltd_2026-12-15.pdf" and g["missing"] == []
     pages = d.preview(g["path"])
     assert len(pages) >= 1 and all(p.suffix == ".png" and p.stat().st_size > 1000 for p in pages)
+    from PIL import Image
+    assert Image.open(pages[0]).size[0] > 1700  # rendered at 3x, so it stays sharp when zoomed in
     assert d.preview(g["path"]) == pages  # made once, then reused
 
 
