@@ -118,7 +118,7 @@ test('the to-do list runs once a day when VS Code is on, and only when something
 
 test("a client's tracker sheet opens as Google's read-only preview, and only real Sheets links do", () => {
   const s = lib.sheetPreview(' https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit?usp=drivesdk ');
-  assert.equal(s.preview, 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/preview');
+  assert.equal(s.preview, 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit?rm=minimal'); // live, not the cached /preview
   assert.equal(s.edit, 'https://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc/edit');
   for (const bad of ['', null, 'https://evil.example/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc',
     'http://docs.google.com/spreadsheets/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc', 'https://docs.google.com/document/d/1rhCDeyX0dL5rZB9jrzA0_CDgliX2HANem3nutCkyQIc'])
@@ -130,4 +130,11 @@ test("tracker_open's result says which sheet to open; anything else opens nothin
   assert.deepEqual(lib.trackerToOpen([{ t: 'text', v: JSON.stringify({ client: 'Ishit', sheet_url: url, note: 'x' }) }]), { client: 'Ishit', sheet_url: url });
   for (const bad of [[], null, [{ t: 'text', v: 'not json' }], [{ t: 'text', v: JSON.stringify({ client: 'Ishit', sheet_url: 'https://evil.example/x' }) }]])
     assert.equal(lib.trackerToOpen(bad), null);
+});
+
+test('full access swaps the Kestrel-only scope for "do whatever is asked", and keeps the Kestrel rules', () => {
+  const full = lib.scopePrompt(true), strict = lib.scopePrompt(false);
+  assert.equal(strict, lib.SCOPE_PROMPT);
+  assert.ok(!full.includes('Scope, strictly') && !full.includes('no access to the user') && full.includes('NOT limited to Kestrel'));
+  assert.ok(full.includes('Google Sheets tools') && full.includes('How to work:') && full.includes('shared_limits'));
 });

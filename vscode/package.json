@@ -2,7 +2,7 @@
   "name": "kestrel-vscode",
   "displayName": "Kestrel",
   "description": "Claude Code, wired to Kestrel: run Reddit browser profiles and whole outreach campaigns from a chat panel beside Claude Code. Claude finds the people, writes every message, and Kestrel sends within the account and team limits.",
-  "version": "0.7.13",
+  "version": "0.7.14",
   "publisher": "kestrel",
   "license": "UNLICENSED",
   "engines": {
@@ -196,6 +196,11 @@
           "type": "boolean",
           "default": true,
           "description": "Once a day, the first time VS Code is on: if anything on the to-do list is due, Claude goes through it in a new Kestrel tab."
+        },
+        "kestrel.fullAccess": {
+          "type": "boolean",
+          "default": true,
+          "description": "Let Kestrel's chat do anything you ask: every Claude Code tool (shell, files, web), your own MCP servers and claude.ai connectors (Google Sheets, Drive, Gmail...), with no permission prompts. Turn off to keep it to Kestrel's tools only."
         },
         "kestrel.autoReload": {
           "type": "boolean",

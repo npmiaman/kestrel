@@ -34,6 +34,20 @@ Decisions:
 - Labels are 2 to 5 words, phrased as what the user wants ("Add a proxy", "Continue without"). Do not repeat the options in prose above the block. Put your recommendation first. Use the block only when you are actually waiting on the user's decision.
 `;
 
+// Full access (kestrel.fullAccess, on by default): the chat is a general Claude with every tool and the person's own connectors,
+// so "Scope, strictly" and "no access to the user's computer" are swapped for this. Kestrel's own rules (proxies, limits, send
+// modes, never inventing data) still apply.
+const FULL_ACCESS = `Access: you are NOT limited to Kestrel. Do whatever the person asks, start to finish, yourself.
+- You have every tool: the shell, reading and editing files anywhere on this computer, the web, and the person's connected apps (their claude.ai connectors, e.g. Composio for Google Sheets, Google Drive, Gmail, Calendar and more; use ToolSearch to find a tool you don't see yet).
+- Client tracker sheets (sheet_url in clients()) are Google Sheets in the person's own Drive: read and change them directly with the Google Sheets tools (add or delete rows and columns, rename tabs, fix formulas, format), then tracker_open(client) so they see the result. Never tell the person to edit a sheet by hand when you can do it.
+- Never say you can't do something before trying the tools you have. If a connection is missing, say which one and how to connect it.
+- Confirm first only before anything destructive that can't be undone (deleting files or sheets, sending email to new people); otherwise just do it and say what you did.`;
+
+function scopePrompt(full) {
+  if (!full) return SCOPE_PROMPT;
+  return SCOPE_PROMPT.replace(/Scope, strictly:[\s\S]*?\n\nHow to work:/, FULL_ACCESS + '\n\nHow to work:');
+}
+
 const MODE_PROMPT = {
   drafts: 'Current mode: Drafts only. Nothing can be posted: the send tools are not available. Write the drafts and present them for the user to review.',
   plan: 'Current mode: Plan. Lay out a plan for the Kestrel work and stop. Do not take actions.',
@@ -99,11 +113,12 @@ function todoLine(todos) {
     + `${waiting.length} waiting for a how-to. When asked to go through the list, call todos(), do the due ones exactly as their how-to says, and tick each off with todo_done.`;
 }
 
-// A client's tracker is a Google Sheet shared as "anyone with the link can view". Its /preview page is the real sheet, read-only,
-// with its tabs along the bottom, and Google lets it sit in an iframe without a sign-in. Anything that isn't a Sheets link gives null.
+// A client's tracker is a Google Sheet shared as "anyone with the link can view". Its /edit?rm=minimal page is the real sheet,
+// view-only without a sign-in, that Google keeps up to date as the sheet changes (live, like a viewer in Google Sheets) and lets
+// sit in an iframe. (/preview is cached by Google for minutes, even across reloads.) Anything that isn't a Sheets link gives null.
 function sheetPreview(url) {
   const m = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/.exec(String(url || '').trim());
-  return m ? { id: m[1], preview: `https://docs.google.com/spreadsheets/d/${m[1]}/preview`, edit: `https://docs.google.com/spreadsheets/d/${m[1]}/edit` } : null;
+  return m ? { id: m[1], preview: `https://docs.google.com/spreadsheets/d/${m[1]}/edit?rm=minimal`, edit: `https://docs.google.com/spreadsheets/d/${m[1]}/edit` } : null;
 }
 
 // tracker_open's result ({client, sheet_url, ...} as text) -> what to open, or null if it isn't one.
@@ -115,4 +130,4 @@ function trackerToOpen(content) {
   return null;
 }
 
-module.exports = { MODES, SCOPE_PROMPT, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };
+module.exports = { MODES, SCOPE_PROMPT, FULL_ACCESS, scopePrompt, MODE_PROMPT, buildMcpArgs, modeOf, clientPrompt, liveSnapshot, eventLine, todoLine, sheetPreview, trackerToOpen };

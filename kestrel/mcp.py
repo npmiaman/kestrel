@@ -163,7 +163,7 @@ class Backend:
         if not c.get("sheet_url"):
             raise RuntimeError(f"{c['name']} has no tracker sheet yet. Its 'Make {c['name']}'s tracker sheet' to-do makes one.")
         return {"client": c["name"], "sheet_url": c["sheet_url"],
-                "note": f"Opened {c['name']}'s tracker in a Kestrel tab next to this chat. You can't read it; the person can see it there."}
+                "note": f"Opened {c['name']}'s live tracker in a Kestrel tab next to this chat. To read or change it, use your Google Sheets tools."}
 
     def client_sheet(self, client: int | str | None, url: str) -> dict:
         c = self._the_client(client)
@@ -741,7 +741,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for an agency's clients. Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. You can't read the sheet, but when the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the sheet for them in a Kestrel tab. Never say there's no preview. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. To read or change a sheet (rows, columns, tabs, formatting), use your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -868,7 +868,7 @@ def register(srv, backend: Backend) -> None:
     @tool
     def tracker_open(client: str | None = None) -> dict:
         """Show the person a client's Google Sheet tracker: opens it in a Kestrel tab in VS Code, read-only. Use it whenever they ask
-        to see, open or preview a client's tracker or sheet. You can't read the sheet yourself; this puts it in front of them."""
+        to see, open or preview a client's tracker or sheet, and after you change one. It updates live as the sheet changes."""
         return b.tracker_open(client)
 
     @tool

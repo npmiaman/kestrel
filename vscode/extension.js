@@ -141,13 +141,18 @@ class Chat {
     fs.mkdirSync(this.meta.runDir, { recursive: true });
     const attDirs = [...new Set(atts.filter(a => a.kind === 'file' || a.kind === 'folder')
       .flatMap(a => (a.kind === 'folder' ? [a.path] : [path.dirname(a.path), a.read ? path.dirname(a.read) : null]).filter(Boolean)))];
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-      '--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
-      '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
-      '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
-      '--system-prompt', SCOPE_PROMPT + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
-      '--disable-slash-commands', '--setting-sources', 'local',
-      '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
+    // Full access (default): every Claude Code tool, the person's own MCP servers and claude.ai connectors, and no permission
+    // prompts (a -p run can't ask). Off: only Kestrel's server, Read (+ web on request), and the configured permission mode.
+    const full = c.get('fullAccess') !== false;
+    const access = full
+      ? ['--mcp-config', mcpConfig, '--permission-mode', m === 'plan' ? 'plan' : 'bypassPermissions']
+      : ['--mcp-config', mcpConfig, '--strict-mcp-config', // only Kestrel's MCP server, none of the user's others
+        '--tools', ['Read', 'ToolSearch'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','), // no Bash/Edit/Write/Grep...
+        '--allowedTools', ['mcp__kestrel', 'Read'].concat(opts.web ? ['WebSearch', 'WebFetch'] : []).join(','),
+        '--setting-sources', 'local', '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...access,
+      '--system-prompt', lib.scopePrompt(full) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
+      '--disable-slash-commands'];
     for (const d of attDirs) args.push('--add-dir', d);
     if (c.get('showThinking')) args.push('--thinking-display', 'summarized'); // streams Claude's reasoning summary as thinking_delta
     const model = c.get('model');
@@ -625,20 +630,26 @@ class Hub {
 function sheetHtml(name, s, nonce) {
   const e = x => String(x).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   return `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://docs.google.com; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https://docs.google.com https://*.google.com https://*.googleusercontent.com; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground);font:13px var(--vscode-font-family)}
 .bar{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--vscode-panel-border)}
 .bar b{font-weight:600}.bar span{opacity:.65}.sp{flex:1}
+.bar .live{opacity:1;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--vscode-testing-iconPassed,#3fb950)}
+.bar .live i{width:6px;height:6px;border-radius:50%;background:currentColor}
+button:disabled{opacity:.6;cursor:default}
 button{display:inline-flex;align-items:center;gap:6px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border:0;border-radius:4px;padding:4px 10px;font:inherit;cursor:pointer}
 button:hover{background:var(--vscode-button-secondaryHoverBackground)}
 iframe{display:block;border:0;width:100%;height:calc(100% - 37px);background:#fff}</style></head><body>
-<div class="bar"><b>${e(name)} tracker</b><span>Read-only preview</span><div class="sp"></div>
+<div class="bar"><b>${e(name)} tracker</b><span class="live"><i></i>Live</span><span>Updates as the sheet changes</span><div class="sp"></div>
 <button id="reload"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5"/></svg>Refresh</button>
 <button id="open"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M9 3h4v4M13 3L7.5 8.5"/><path d="M11.5 9.5v3.5h-8.5v-8.5h3.5"/></svg>Open in Google Sheets</button></div>
 <iframe id="f" src="${e(s.preview)}" title="${e(name)} tracker"></iframe>
 <script nonce="${nonce}">const vs=acquireVsCodeApi();
 document.getElementById('open').onclick=()=>vs.postMessage({type:'openSheetExternal'});
-document.getElementById('reload').onclick=()=>{const f=document.getElementById('f');f.src=f.src;};</script></body></html>`;
+// Refresh: a brand-new frame at a never-seen URL, so nothing is served from a cache and the sheet loads fresh.
+const base=${JSON.stringify(s.preview)};
+document.getElementById('reload').onclick=()=>{const b=document.getElementById('reload'),old=document.getElementById('f'),f=old.cloneNode(false);
+  b.disabled=true;f.src=base+'&_='+Date.now();f.onload=()=>{b.disabled=false;};old.replaceWith(f);setTimeout(()=>{b.disabled=false;},8000);};</script></body></html>`;
 }
 
 function normalize(c) {
