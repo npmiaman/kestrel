@@ -46,12 +46,14 @@ def _server_home() -> Path:
 
 def sources() -> dict[str, Path]:
     """The databases, by the name their copy gets."""
-    return {"server": _server_home() / "kestrel.db", "chats": _app_home() / "chats.db", "documents": _app_home() / "documents.db"}
+    return {"server": _server_home() / "kestrel.db", "chats": _app_home() / "chats.db", "documents": _app_home() / "documents.db",
+            "linkedin": _app_home() / "linkedin" / "linkedin.db"}
 
 
 def extras() -> dict[str, Path]:
     """Files and folders that aren't databases but are needed to use a restore."""
-    return {"config.json": _app_home() / "config.json", "server-blobs": _server_home() / "blobs"}
+    return {"config.json": _app_home() / "config.json", "server-blobs": _server_home() / "blobs",
+            "linkedin-config.json": _app_home() / "linkedin" / "config.json", "linkedin-targets.json": _app_home() / "linkedin" / "targets.json"}
 
 
 def _copy_db(src: Path, dest: Path) -> int:

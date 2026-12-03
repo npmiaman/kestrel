@@ -1,0 +1,66 @@
+{
+  "dry_run": true,
+  "poll_seconds": 90,
+  "keep_awake": true,
+  "claude_cmd": "claude",
+  "web_port": 8787,
+  "accounts": {
+    "Lakshya": {
+      "port": 9301,
+      "profile_dir": "~/.kestrel-app/linkedin/chrome/lakshya",
+      "expect_name": "Lakshya",
+      "aman": "Aman, my cofounder"
+    },
+    "Thea": {
+      "port": 9302,
+      "profile_dir": "~/.kestrel-app/linkedin/chrome/thea",
+      "expect_name": "Thea",
+      "aman": "Aman, our cofounder"
+    }
+  },
+  "jobs": {
+    "reply_alerts": true,
+    "call_links": true,
+    "reminders": true,
+    "followup_sequence": true,
+    "plain_yes": false,
+    "demolists": true,
+    "reports": true,
+    "learning": true,
+    "openers": true,
+    "auto_reply": true,
+    "auto_lists": true
+  },
+  "send_hours_ist": [9, 21],
+  "gap_seconds": [60, 150],
+  "followup_scan_ist": ["10:40", "17:40"],
+  "sequence_start": "2026-11-10",
+  "caps": {
+    "followups_per_account_per_day": 30,
+    "openers_per_account_per_day": 20
+  },
+  "do_not_contact": [],
+  "calendly": {
+    "token": "",
+    "user_uri": ""
+  },
+  "ntfy_topic": "",
+  "reports": {
+    "days": ["Mon", "Sat"],
+    "time_ist": "10:00"
+  },
+  "kestrel": {
+    "cmd": "",
+    "demo_profile_id": null,
+    "demo_minutes": 25
+  },
+  "list_delay_min": 30,
+  "list_backlog_since": "2026-11-23",
+  "reddit": {
+    "client_id": "",
+    "client_secret": "",
+    "user_agent": ""
+  },
+  "list_source": "kestrel",
+  "lists_auto_send": true
+}
