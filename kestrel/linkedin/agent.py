@@ -27,7 +27,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import brain, rules, templates as T
+from . import baton, brain, rules, templates as T
 from .services import calendly_from, notify, upcoming_calls
 from .store import Store
 
@@ -96,6 +96,10 @@ class Agent:
         self.store.event(acct, "blocked", "", why)
         self.say(f"{acct} paused", f"LinkedIn pushed back on {acct}'s account ({why[:120]}). Paused {hours:.0f}h. Nothing more goes out from it.", True)
 
+    def held(self, acct: str) -> bool:
+        """Live, but another agent has sent on this account since Kestrel went live: Kestrel sends nothing on it."""
+        return not self.dry and baton.last_seen([self.store], acct) > (self.store.get("live_since") or 0)
+
     def in_hours(self) -> bool:
         a, b = self.cfg.get("send_hours_ist", [9, 21])
         return a <= rules.ist().hour < b
@@ -115,10 +119,14 @@ class Agent:
             log.info("[dry run] %s -> %s (%s): %s", a, name, kind, text[:160])
             self.store.event(a, "dry_" + kind, name, text)
             return True
+        if self.held(a):
+            self.store.event(a, "held", name, text, what=kind)
+            return False
+        baton.remember_ours(self.store, a, text)
         r = acc.send(urn, text, file)
         self.store.set(f"last_send:{a}", time.time())
         if not r.get("ok"):
-            self.store.event(a, "send_failed", name, text, kind=kind, status=r.get("status"), err=r.get("err"))
+            self.store.event(a, "send_failed", name, text, what=kind, status=r.get("status"), err=r.get("err"))
             self.say("send failed", f"{a} -> {name} ({kind}) failed: {r.get('status')} {r.get('err', '')[:120]}", True)
             return False
         self.store.event(a, kind, name, text, urn=urn)
@@ -169,8 +177,15 @@ class Agent:
         since = self.store.get(f"since:{a}") or now_ms() - 2 * 3600 * 1000
         started = now_ms()
         self.doing(f"Checking {a}'s inbox")
-        for c in acc.convs(since - 5 * 60 * 1000, max_pages=3):
-            msgs = acc.msgs(c["urn"])
+        # read every changed thread first: if another agent sent on this account, hold it before anything goes out
+        was_held = self.held(a)
+        threads = [(c, acc.msgs(c["urn"])) for c in acc.convs(since - 5 * 60 * 1000, max_pages=3)]
+        seen = [c for c, msgs in threads if baton.watch(self.store, a, f"{c['first']} {c['last']}".strip(), c["urn"], msgs, since - 5 * 60 * 1000)]
+        if seen and not was_held and self.held(a):
+            self.say(f"{a}: another agent is sending", f"A templated message went out on {a}'s account that Kestrel didn't send "
+                     f"(to {seen[0]['first']} {seen[0]['last']}). Kestrel stopped sending on {a} so nobody gets messages twice. "
+                     "Stop the other agent, then go live again from Kestrel.", True)
+        for c, msgs in threads:
             w = rules.waiting_on_us(msgs)
             if not w or rules.opener_index(rules.live(msgs)) < 0:
                 continue  # last word is ours, or we never wrote to them
@@ -439,7 +454,13 @@ class Agent:
         text = T.opener(a, rules.first_name(job.get("name") or job["first"]), res.get("brand", ""), res["specific"])
         if self.dry:
             log.info("[dry run] opener %s -> %s: %s", a, job["name"], text[:120])
+            self.store.mark("opener", job["profile"], {"name": job["name"], "dry": True})  # dry db only: not re-queued every scan
+            self.store.event(a, "dry_opener", job["name"], text, brand=res.get("brand"))
             return
+        if self.held(a):
+            self.store.event(a, "held", job["name"], text, what="opener")
+            return
+        baton.remember_ours(self.store, a, text)
         r = acc.send_new(job["profile"], text)
         self.store.set(f"last_send:{a}", time.time())
         if r.get("ok"):
@@ -447,7 +468,7 @@ class Agent:
             self.store.mark("opener", f"{a}:{job['profile']}")
             self.store.event(a, "opener", job["name"], text, brand=res.get("brand"), site=res.get("website"))
         else:
-            self.store.event(a, "send_failed", job["name"], text, kind="opener", status=r.get("status"), err=r.get("err"))
+            self.store.event(a, "send_failed", job["name"], text, what="opener", status=r.get("status"), err=r.get("err"))
 
     def deferred_sends(self):
         """openers held back by the daily cap, lists finished while the account was busy"""

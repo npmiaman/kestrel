@@ -188,3 +188,93 @@ def test_a_drafted_reply_with_a_price_is_flagged_not_sent(tmp_path, monkeypatch)
     assert out.startswith("NEEDS YOU") and acc.sent == []
     ev = [e for e in ag.store.events_since(0) if e["kind"] == "flag"]
     assert ev and "15,000" in ev[0]["draft"]
+
+
+# ---------------------------------------------------------------- only one agent sends on an account
+from kestrel.linkedin import baton, templates as T  # noqa: E402
+
+
+def fu2(brand="Naya N Coco"):
+    return T.fu_text(2, "Neha", brand)
+
+
+def test_templates_are_recognised_by_kind():
+    assert baton.kind_of(T.fu_text(1, "A", "B")) == "FU1" and baton.kind_of(fu2()) == "FU2"
+    assert baton.kind_of(T.fu_text(5, "A", "B")) == "FU5"
+    assert baton.kind_of(T.opener("Thea", "A", "B", "x")) == "opener"
+    assert baton.kind_of(T.fill(T.QUAL1, "A", "B")) == "qual1" and baton.kind_of(T.QUAL2) == "qual2"
+    assert baton.kind_of("hey, thanks for connecting! how's the launch going?") is None  # a person typing
+
+
+def test_dry_run_logs_the_other_agents_sends_and_compares(tmp_path, monkeypatch):
+    ag = make_agent(tmp_path, monkeypatch)  # dry
+    ag.store.set("since:Thea", int(time.time() * 1000) - 3 * H)
+    th = {"u1": thread("u1", "Neha", "Shah", [{"mine": True, "ago_h": 100, "text": "opener"}, {"mine": True, "ago_h": 1, "text": fu2()}]),
+          "u2": thread("u2", "Ravi", "K", [{"mine": True, "ago_h": 1, "text": "hand typed by Lakshya"}])}
+    ag.check_inbox(FakeAcc("Thea", th))
+    ev = [e for e in ag.store.events_since(0) if e["kind"] == "other_agent"]
+    assert [(e["name"], e["sent"]) for e in ev] == [("Neha Shah", "FU2")]
+    ag.check_inbox(FakeAcc("Thea", th))  # seen once only
+    assert len([e for e in ag.store.events_since(0) if e["kind"] == "other_agent"]) == 1
+    ag.store.event("Thea", "dry_FU2", "Neha Shah", fu2())
+    ag.store.event("Lakshya", "dry_qual1", "Asha M", "q")
+    r = baton.compare(ag.store.events_since(0))
+    assert [x["name"] for x in r["both"]] == ["Neha Shah"] and r["his_only"] == [] and [x["name"] for x in r["ours_only"]] == ["Asha M"]
+
+
+def test_live_kestrel_stops_sending_on_an_account_the_moment_another_agent_sends(tmp_path, monkeypatch):
+    ag = make_agent(tmp_path, monkeypatch, dry=False)
+    ag.store.set("live_since", time.time() - 3600)
+    ag.store.set("since:Thea", int(time.time() * 1000) - 3 * H)
+    th = {"u1": thread("u1", "Neha", "Shah", [{"mine": True, "ago_h": 100, "text": "opener"}, {"mine": True, "ago_h": 0.1, "text": fu2()}]),
+          "u2": thread("u2", "Smita", "Rao", [{"mine": True, "ago_h": 30, "text": "opener"}, {"mine": False, "ago_h": 0.05, "text": "can we hop on a call tomorrow?"}])}
+    acc = FakeAcc("Thea", th)
+    ag.check_inbox(acc)
+    assert ag.held("Thea") and not ag.held("Lakshya")
+    assert acc.sent == []  # the call link was due, but Thea's account is held
+    assert any(t.startswith("Thea: another agent is sending") for t, *_ in ag.said)
+    assert [e for e in ag.store.events_since(0) if e["kind"] == "held"]
+
+
+def test_kestrels_own_sends_are_not_mistaken_for_another_agent(tmp_path, monkeypatch):
+    ag = make_agent(tmp_path, monkeypatch, dry=False)
+    ag.store.set("live_since", time.time() - 3600)
+    th = {"u1": thread("u1", "Neha", "Shah", [{"mine": True, "ago_h": 100, "text": "opener"}])}
+    acc = FakeAcc("Thea", th)
+    assert ag._send(acc, "u1", fu2(), "FU2", "Neha Shah")
+    th["u1"]["msgs"].append({"mine": True, "at": int(time.time() * 1000), "text": fu2(), "recalled": False})
+    assert baton.watch(ag.store, "Thea", "Neha Shah", "u1", th["u1"]["msgs"], 0) == []
+    assert not ag.held("Thea")
+
+
+def test_going_live_is_refused_while_another_agent_is_sending(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    for mod in (A, manage):
+        monkeypatch.setattr(mod, "HOME", home)
+    monkeypatch.setattr(manage, "running", lambda: False)
+    manage.setup()
+    from kestrel.linkedin.store import Store
+    dry = Store(str(home / "linkedin-dry.db"))
+    (home / "status.json").write_text(json.dumps({"at": "now", "accounts": {"Lakshya": {"login": True}, "Thea": {"login": True}}}))
+    dry.set("other_seen:Thea", time.time() - 5 * 3600)
+    with pytest.raises(RuntimeError, match="another agent is still sending.*Thea: last templated message from it 5h ago"):
+        manage.go_live()
+    assert manage.load()["dry_run"] is True
+    dry.set("other_seen:Thea", time.time() - 49 * 3600)  # quiet for longer than the window
+    assert manage.go_live().startswith("LIVE")
+    assert manage.load()["dry_run"] is False
+    assert Store(str(home / "linkedin.db")).get("live_since") > time.time() - 60
+    assert manage.go_dry() == "dry run: nothing gets sent" and manage.load()["dry_run"] is True
+
+
+def test_going_live_needs_a_signed_in_dry_run(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    for mod in (A, manage):
+        monkeypatch.setattr(mod, "HOME", home)
+    monkeypatch.setattr(manage, "running", lambda: False)
+    manage.setup()
+    with pytest.raises(RuntimeError, match="run the dry run first"):
+        manage.go_live()
+    (home / "status.json").write_text(json.dumps({"at": "now", "accounts": {"Lakshya": {"login": True}, "Thea": {"login": False}}}))
+    with pytest.raises(RuntimeError, match="Thea not signed in"):
+        manage.go_live()

@@ -159,8 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     em = sub.add_parser("email", help="client emails from aman@trypigeon.in via Hostinger: password (save the mailbox password) | status")
     em.add_argument("action", choices=["password", "status"])
 
-    li = sub.add_parser("linkedin", help="the LinkedIn agent (Lakshya's): setup | import FOLDER | login [NAME] | check | test | start | stop | restart | status | logs [N] | events [HOURS] | wins | calendly")
-    li.add_argument("action", choices=["setup", "import", "login", "check", "test", "start", "stop", "restart", "status", "logs", "events", "wins", "calendly"])
+    li = sub.add_parser("linkedin", help="the LinkedIn agent (Lakshya's): setup | import FOLDER | login [NAME] | check | test | start | stop | restart | status | logs [N] | events [HOURS] | compare [HOURS] | live | dry | wins | calendly")
+    li.add_argument("action", choices=["setup", "import", "login", "check", "test", "start", "stop", "restart", "status", "logs", "events", "compare", "live", "dry", "wins", "calendly"])
     li.add_argument("arg", nargs="?")
 
     for name in ("register", "login"):

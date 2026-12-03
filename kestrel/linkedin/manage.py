@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import baton
 from .agent import HOME, db_name
 
 LABEL = "com.amanpandit.kestrel.linkedin"
@@ -189,7 +190,8 @@ def status() -> dict:
     return {"running": running(), "dry_run": cfg.get("dry_run", True), "accounts": list(cfg["accounts"]),
             "targets": len(json.loads((HOME / "targets.json").read_text())) if (HOME / "targets.json").exists() else 0,
             "last_cycle": st.get("at"), "per_account": st.get("accounts", {}), "claude": st.get("claude"),
-            "calendly": st.get("calendly"), "doing": json.loads(now.read_text()).get("text") if now.exists() else ""}
+            "calendly": st.get("calendly"), "doing": json.loads(now.read_text()).get("text") if now.exists() else "",
+            "other_agent_last_seen": other_agent(), "quiet_hours": baton.QUIET_HOURS}
 
 
 def events(hours: float = 24, dry: bool | None = None) -> list[dict]:
@@ -200,6 +202,84 @@ def events(hours: float = 24, dry: bool | None = None) -> list[dict]:
         return []
     from .store import Store
     return Store(str(p)).events_since(time.time() - hours * 3600)
+
+
+def _store(dry: bool):
+    from .store import Store
+    p = HOME / db_name(dry)
+    return Store(str(p)) if p.exists() else None
+
+
+def other_agent() -> dict:
+    """Per account: when another agent last sent a templated message on it (seen in either dry or live checks)."""
+    stores = [x for x in (_store(True), _store(False)) if x]
+    accts = list(setup()["accounts"])
+    return {a: baton.last_seen(stores, a) for a in accts}
+
+
+def compare(hours: float = 48) -> dict:
+    """What Kestrel's dry run would have sent vs what the other agent actually sent, on the same people."""
+    s = _store(True)
+    r = baton.compare(s.events_since(time.time() - hours * 3600) if s else [])
+    r["hours"] = hours
+    return r
+
+
+def go_live() -> str:
+    """Turn dry run off. Refused while another agent has sent on any account within the quiet window,
+    or before a dry run has checked every account signed in."""
+    cfg = setup()
+    if not cfg.get("dry_run", True):
+        live = _store(False)
+        if live and all(baton.last_seen([live], a) <= (live.get("live_since") or 0) for a in cfg["accounts"]):
+            return "already live"
+    now = time.time()
+    busy = {a: t for a, t in other_agent().items() if now - t < baton.QUIET_HOURS * 3600}
+    if busy:
+        raise RuntimeError("Not live: another agent is still sending. " + "; ".join(
+            f"{a}: last templated message from it {(now - t) / 3600:.0f}h ago" for a, t in busy.items())
+            + f". Stop Lakshya's agent and his cloud tasks; Kestrel can go live {baton.QUIET_HOURS}h after the last one.")
+    st = status()
+    bad = [a for a in cfg["accounts"] if not (st["per_account"].get(a) or {}).get("login")]
+    if not st["last_cycle"] or bad:
+        raise RuntimeError("Not live: run the dry run first with every account signed in"
+                           + (f" ({', '.join(bad)} not signed in)" if bad else "") + ".")
+    from .store import Store
+    HOME.mkdir(parents=True, exist_ok=True)
+    Store(str(HOME / db_name(False))).set("live_since", now)
+    cfg["dry_run"] = False
+    save(cfg)
+    if running():
+        start()
+    return "LIVE: Kestrel now sends on " + ", ".join(cfg["accounts"]) + ("" if running() else " once started")
+
+
+def go_dry() -> str:
+    cfg = setup()
+    cfg["dry_run"] = True
+    save(cfg)
+    if running():
+        start()
+    return "dry run: nothing gets sent"
+
+
+def flags(hours: float = 72) -> list[dict]:
+    """Replies that need a person (flagged by the agent, or a yes waiting), newest first."""
+    keep = ("flag", "won", "send_failed", "blocked", "held", "other_agent")
+    evs = [e for e in events(hours) if e["kind"] in keep or (e["kind"] == "reply" and (e.get("triage") or {}).get("needs_lakshya"))]
+    return list(reversed(evs))
+
+
+def do_not_contact(name: str, remove: bool = False) -> list[str]:
+    cfg = setup()
+    xs = [x for x in cfg.get("do_not_contact", []) if x.strip().lower() != name.strip().lower()]
+    if not remove:
+        xs.append(name.strip())
+    cfg["do_not_contact"] = xs
+    save(cfg)
+    if running():
+        start()
+    return xs
 
 
 def wins() -> list[dict]:
@@ -258,6 +338,20 @@ def main(args) -> None:
                   f"  email: {w.get('email') or 'none yet'}")
         if not ws:
             print("no wins waiting")
+    elif a == "compare":
+        r = compare(float(args.arg or 48))
+        print(f"Last {r['hours']:.0f}h: {len(r['both'])} the same, {len(r['his_only'])} only his agent sent, "
+              f"{len(r['ours_only'])} only Kestrel would have sent")
+        for k, label in (("his_only", "only his"), ("ours_only", "only Kestrel")):
+            for x in r[k]:
+                print(f"  {label:12} {x['account']:8} {x['kind']:9} {x['name']}")
+    elif a == "live":
+        try:
+            print(go_live())
+        except RuntimeError as e:
+            raise SystemExit(str(e))
+    elif a == "dry":
+        print(go_dry())
     elif a == "calendly":
         import getpass
         from .services import save_calendly_token
