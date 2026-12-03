@@ -159,7 +159,6 @@ def build_parser() -> argparse.ArgumentParser:
     em = sub.add_parser("email", help="client emails from aman@trypigeon.in via Hostinger: password (save the mailbox password) | status")
     em.add_argument("action", choices=["password", "status"])
 
-    sub.add_parser("leads", help="Reddit lead lists (the reddit-leads skill): search | threads | corpus | scan | get | commenters | build | check | app | skill", add_help=False)
     li = sub.add_parser("linkedin", help="the LinkedIn agent (Lakshya's): setup | import FOLDER | login [NAME] | check | test | start | stop | restart | status | logs [N] | events [HOURS] | compare [HOURS] | live | dry | wins | calendly")
     li.add_argument("action", choices=["setup", "import", "login", "check", "test", "start", "stop", "restart", "status", "logs", "events", "compare", "live", "dry", "wins", "calendly"])
     li.add_argument("arg", nargs="?")
@@ -630,10 +629,6 @@ def main(argv=None) -> None:
 
 
 def entry() -> None:
-    if sys.argv[1:2] == ["leads"]:  # the lead-list skill's own commands, with their own flags (kestrel/leads/cli.py)
-        from .leads.cli import main as leads_main
-        leads_main(sys.argv[2:])
-        return
     try:
         main()
     except KestrelError as e:

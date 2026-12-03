@@ -31,9 +31,18 @@
     "auto_reply": true,
     "auto_lists": true
   },
-  "send_hours_ist": [9, 21],
-  "gap_seconds": [60, 150],
-  "followup_scan_ist": ["10:40", "17:40"],
+  "send_hours_ist": [
+    9,
+    21
+  ],
+  "gap_seconds": [
+    60,
+    150
+  ],
+  "followup_scan_ist": [
+    "10:40",
+    "17:40"
+  ],
   "sequence_start": "2026-11-10",
   "caps": {
     "followups_per_account_per_day": 30,
@@ -46,7 +55,10 @@
   },
   "ntfy_topic": "",
   "reports": {
-    "days": ["Mon", "Sat"],
+    "days": [
+      "Mon",
+      "Sat"
+    ],
     "time_ist": "10:00"
   },
   "kestrel": {
@@ -54,7 +66,7 @@
     "demo_profile_id": null,
     "demo_minutes": 25
   },
-  "list_delay_min": 30,
+  "list_delay_min": 0,
   "list_backlog_since": "2026-11-23",
   "reddit": {
     "client_id": "",
@@ -62,8 +74,10 @@
     "user_agent": ""
   },
   "list_source": "skill",
+  "leads_skill": "~/.claude/skills/reddit-leads",
   "demo_list_size": 10,
   "demo_list_minutes": 60,
   "lists_in_dry_run": true,
+  "lists_send": false,
   "lists_auto_send": true
 }

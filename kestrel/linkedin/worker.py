@@ -124,14 +124,27 @@ def _collect(work: Path, job: dict, brand: str) -> dict:
             "users": res.get("users", []), "verdict": verdict}
 
 
+SKILL = "~/.claude/skills/reddit-leads"  # Aman's skill; it reads Reddit through Pigeon's reader (scripts/rl.sh)
+SKILL_SCRIPTS = ("corpus.py", "scan.py", "get.py", "commenters.py", "build_xlsx.py")
+
+
+def skill_tools(sk: Path, py: str) -> str:
+    """Exactly the skill's own commands, and nothing else that runs."""
+    run = [f"Bash(bash {sk}/scripts/rl.sh:*)"] + [f"Bash({py} {sk}/scripts/{s}:*)" for s in SKILL_SCRIPTS]
+    return ",".join(["Read", "Write", "Edit", "Glob", "Grep", *run, "Bash(mkdir:*)", "Bash(ls:*)", "WebFetch", "WebSearch"])
+
+
 def make_list_skill(job: dict, cfg: dict) -> dict:
-    """Aman's reddit-leads skill (kestrel/leads) finds the people and writes <slug>demolist.xlsx. It lands in
-    demolists/inbox with the asker's name beside it, where Lakshya's demo-list process turns it into the list they get."""
+    """Aman's reddit-leads skill, run as it is from where it lives, finds the people and writes <slug>demolist.xlsx.
+    Kestrel keeps no copy of it. The sheet lands in demolists/inbox with the asker's name beside it, where Lakshya's
+    demo-list process turns it into the list they get."""
     import os
     import re
     import shutil
     import time
-    from ..leads import skill_dir
+    sk = Path(os.path.expanduser(cfg.get("leads_skill") or SKILL)).resolve()
+    if not (sk / "SKILL.md").exists() or not (sk / "scripts" / "rl.sh").exists():
+        return {"error": f"the reddit-leads skill isn't at {sk}"}
     home = Path(job["out_dir"]).parents[1]  # ~/.kestrel-app/linkedin
     brand, website = job.get("brand") or "", job.get("website") or ""
     if not website:  # find the brand's site first (Claude reads it; no Reddit involved)
@@ -142,17 +155,13 @@ def make_list_skill(job: dict, cfg: dict) -> dict:
     slug = re.sub(r"[^a-z0-9]+", "", (brand or job["name"]).lower()) or "brand"
     work = Path(os.path.expanduser(cfg.get("leads_dir") or "~/.kestrel-app/leads")) / f"{slug}-{int(time.time())}"
     work.mkdir(parents=True, exist_ok=True)
-    sk = skill_dir()
-    shutil.copy(sk / "SKILL.md", work / "SKILL.md")
-    shutil.copytree(sk / "reference", work / "reference", dirs_exist_ok=True)
-    p = (sk / "run.md").read_text()
+    py = sys.executable  # Kestrel's Python has openpyxl, which the skill's builder needs
+    p = (Path(__file__).resolve().parent / "prompts" / "demolist_skill.md").read_text()
     for k, v in {"NAME": job["name"], "HEADLINE": job.get("headline", "") or "unknown", "BRAND": brand or "unknown", "WEBSITE": website,
-                 "THREAD": (job.get("thread", "") or "")[-4000:] or "(not read)", "WORK": str(work), "SLUG": slug,
+                 "THREAD": (job.get("thread", "") or "")[-4000:] or "(not read)", "WORK": str(work), "SLUG": slug, "SK": str(sk), "PY": py,
                  "COUNT": str(cfg.get("demo_list_size", 10)), "SEEN": ", ".join(job.get("seen_users", [])[-300:]) or "none"}.items():
         p = p.replace("{{" + k + "}}", v)
-    os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")  # `kestrel` from this venv
-    tools = "Read,Write,Edit,Glob,Grep,Bash(kestrel leads:*),Bash(mkdir:*),Bash(ls:*),Bash(cd:*),WebFetch,WebSearch"
-    brain.run(p, cfg.get("claude_cmd", "claude"), cwd=str(work), tools=tools, timeout=int(cfg.get("demo_list_minutes", 60)) * 60)
+    brain.run(p, cfg.get("claude_cmd", "claude"), cwd=str(work), tools=skill_tools(sk, py), timeout=int(cfg.get("demo_list_minutes", 60)) * 60)
     res = json.loads((work / "result.json").read_text()) if (work / "result.json").exists() else {}
     xlsx = work / f"{slug}demolist.xlsx"
     if res.get("error") or not xlsx.exists():

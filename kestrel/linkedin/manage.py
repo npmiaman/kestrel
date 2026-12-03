@@ -18,7 +18,7 @@ PLIST = Path("~/Library/LaunchAgents").expanduser() / f"{LABEL}.plist"
 EXAMPLE = Path(__file__).with_name("config.example.json")
 # from Lakshya's config.json: the lists and settings that carry his history. Never his Gmail, billing or tokens.
 CARRY = ("do_not_contact", "lists_already_sent", "openers_hold", "sequence_start", "list_backlog_since", "send_hours_ist",
-         "caps", "gap_seconds", "followup_scan_ist", "poll_seconds", "list_delay_min", "lists_auto_send")  # not list_source: Kestrel builds lists with the skill
+         "caps", "gap_seconds", "followup_scan_ist", "poll_seconds", "lists_auto_send")  # not list_source or list_delay_min: Kestrel builds lists with the skill, started as soon as they say yes
 
 
 def cfg_path() -> Path:
@@ -301,7 +301,7 @@ def lists() -> dict:
     st = _store(cfg.get("dry_run", True))
     return {"waiting": [{k: w.get(k) for k in ("name", "brand", "acct", "at")} for w in (st.get("waiting_lists") or [])] if st else [],
             "building": files("inbox"), "review": files("review"), "approved": files("approved"), "sent": files("sent")[:20],
-            "source": cfg.get("list_source", "skill")}
+            "source": cfg.get("list_source", "skill"), "send": bool(cfg.get("lists_send", False))}
 
 
 def approve_list(file: str, for_name: str = "") -> str:
@@ -321,7 +321,10 @@ def approve_list(file: str, for_name: str = "") -> str:
         if len(hits) == 1:
             dest.with_suffix(".txt").write_text(hits[0]["name"] + "\n")
     src.rename(dest)
-    return f"{src.name} approved" + (" and goes out on the next check" if not setup().get("dry_run", True) else " (dry run: it goes out once Kestrel is live)")
+    cfg = setup()
+    if not cfg.get("lists_send", False):
+        return f"{src.name} approved. Kestrel doesn't send lists (lists_send is off): send it to them yourself."
+    return f"{src.name} approved" + (" and goes out on the next check" if not cfg.get("dry_run", True) else " (dry run: it goes out once Kestrel is live)")
 
 
 def make_list(name: str, account: str = "") -> str:

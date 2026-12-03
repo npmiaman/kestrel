@@ -256,6 +256,7 @@ def test_flag_goes_to_lakshya(agent, monkeypatch):
 
 
 def test_list_result_sends_template_with_file(agent, tmp_path):
+    agent.cfg["lists_send"] = True  # only when someone turns list sending on (it's off: Kestrel makes lists, a person sends them)
     th = {"u7": thread("u7", "Aasim", "Khan", [{"mine": True, "ago_h": 30, "text": "opener"}, {"mine": False, "ago_h": 2, "text": "yes please"}])}
     acc = FakeAcc("Lakshya", th)
     agent.accounts["Lakshya"] = acc
@@ -296,6 +297,7 @@ def _skip_gather_with_kestrel_batch():
 
 def test_raw_list_goes_to_whoever_asked(agent, tmp_path, monkeypatch):
     import kestrel.linkedin.jobs as J
+    agent.cfg["lists_send"] = True  # only when list sending is turned on
     monkeypatch.setattr(J, "HOME", tmp_path)
     for d in ("inbox", "review", "approved", "sent"):
         (tmp_path / "demolists" / d).mkdir(parents=True)

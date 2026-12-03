@@ -111,6 +111,9 @@ class Agent:
         a = acc.name
         if self.paused(a):
             return False
+        if kind == "list" and not self.cfg.get("lists_send", False):  # Kestrel makes demo lists; a person sends them
+            log.info("not sending %s's list: lists_send is off", name)
+            return False
         wait = (self.store.get(f"last_send:{a}") or 0) + min_gap - time.time()
         if wait > 0:
             time.sleep(wait)
@@ -335,8 +338,13 @@ class Agent:
                 w.append({"acct": a, "urn": c["urn"], "name": name, "first": c["first"], "headline": c.get("headline", ""),
                           "brand": t.get("company", "") or self.brand_for(name), "at": time.time(), "src": src})
                 self.store.set("waiting_lists", w)
-        d = self.cfg.get("list_delay_min", 30) if delay_min is None else delay_min
+        d = self.cfg.get("list_delay_min", 0) if delay_min is None else delay_min
         self.store.mark("listq", f"{a}:{c['urn']}", {"name": name})
+        if self.cfg.get("list_source") == "skill" and src != "backlog":
+            brand = t.get("company", "") or self.brand_for(name)
+            self.store.event(a, "list_started", name, brand or c.get("headline", "")[:60])
+            self.say("demo list started", f"{name}{f' ({brand})' if brand else ''} said yes to a list on {a}'s account. "
+                     f"Kestrel starts finding their Reddit leads {'now' if d <= 0 else f'in {d:g} min'}; it lands in Demo lists for you to approve.")
         self.queue_job({"type": "list", "acct": a, "urn": c["urn"], "name": name, "first": c["first"], "headline": c.get("headline", ""),
                         "brand": t.get("company", "") or self.brand_for(name), "website": "", "thread": self.thread_text(msgs),
                         "due": time.time() + d * 60, "src": src})
@@ -418,6 +426,10 @@ class Agent:
         if res.get("error"):
             self.store.event(a, "list_failed", name, res["error"])
             self.say("list not built", f"{name} ({a}): {res['error']}. You'll need to send this one yourself.", True)
+            return
+        if not self.cfg.get("lists_send", False):
+            self.store.event(a, "demolist_ready", name, res.get("verdict", ""))
+            self.say("demo list ready", f"{name} ({a}): {res.get('count')} leads for {res.get('brand') or 'them'} in {res.get('path')}. Kestrel doesn't send lists: send it yourself.")
             return
         acc = self.ready(a)
         if not acc:

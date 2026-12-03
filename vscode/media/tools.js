@@ -91,7 +91,7 @@
     linkedin_import: ['linkedin', i => `Importing Lakshya's LinkedIn data from ${n(i.folder)}`, 'write'],
     linkedin_win_done: ['check', () => 'Ticking off a LinkedIn yes', 'write'],
     linkedin_lists: ['list', () => 'Checking the demo lists', 'read'],
-    linkedin_approve_list: ['check', i => `Approving ${n(i.file)}`, 'write'],
+    linkedin_approve_list: ['check', i => `Marking ${n(i.file)} done`, 'write'],
     linkedin_make_list: ['sheet', i => `Making a demo list for ${n(i.name)}`, 'write'],
     emails: ['list', i => `Listing emails${i.client ? ` to ${n(i.client)}` : ''}`, 'read'],
     tracker_log: ['list', i => `Reading ${i.client ? `${n(i.client)}'s` : "this client's"} activity for the tracker`, 'read'],

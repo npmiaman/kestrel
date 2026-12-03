@@ -824,7 +824,7 @@ class Hub {
   async linkedin(op, urn, file = '') {
     if (op === 'open_list') { if (file) vscode.env.openExternal(vscode.Uri.file(file)); return; } // opens in Excel or Numbers
     const what = { start: 'Starting the LinkedIn agent', stop: 'Stopping the LinkedIn agent', login: 'Opening the LinkedIn sign-in windows',
-      live: 'Turning LinkedIn sending on', dry: 'Back to dry run', win_done: 'Done', approve_list: 'Approving the list' }[op];
+      live: 'Turning LinkedIn sending on', dry: 'Back to dry run', win_done: 'Done', approve_list: 'Marking the list done' }[op];
     if (!what) return;
     if (op === 'live') {
       const ok = await vscode.window.showWarningMessage('Go live on LinkedIn?', { modal: true,

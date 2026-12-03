@@ -84,7 +84,7 @@ def demolists(agent) -> None:
                          "raw_stem": raw.stem})
         agent.say("raw list received", f"Building the {brand} list from {raw.name} now.")
 
-    for f in sorted((base / "approved").glob("*.xlsx")) if not agent.dry else []:
+    for f in sorted((base / "approved").glob("*.xlsx")) if not agent.dry and agent.cfg.get("lists_send", False) else []:
         brand = re.sub(r"(?i)\s*demo\s*list$", "", f.stem).strip()
         who = [t for t in agent.targets if rules.norm(t.get("company")) == rules.norm(brand)]
         side = f.with_suffix(".txt")  # optional: "Firstname Lastname" on line 1 when the brand isn't in the targets
@@ -139,7 +139,7 @@ def demolist_done(agent, job: dict, res: dict) -> None:
     if not hits and side.exists():
         who = rules.norm(side.read_text().strip().splitlines()[0]) if side.read_text().strip() else ""
         hits = [w for w in waiting if rules.norm(w["name"]) == who]
-    if len(hits) == 1 and agent.cfg.get("lists_auto_send", True) and not agent.dry:
+    if len(hits) == 1 and agent.cfg.get("lists_send", False) and agent.cfg.get("lists_auto_send", True) and not agent.dry:
         w = hits[0]
         acc = agent.ready(w["acct"])
         if acc:
@@ -150,7 +150,8 @@ def demolist_done(agent, job: dict, res: dict) -> None:
             agent.store.set("waiting_lists", [x for x in waiting if x is not w and x.get("urn") != w["urn"]])
             return
     who = "nobody waiting matched" if not hits else f"{len(hits)} people match"
-    agent.say("demo list ready", f"{out_name} is in ~/.kestrel-app/linkedin/demolists/review ({who}). Move it to approved/ to send it.\n{verdict[:200]}", True)
+    how = "Approve it in the dashboard to send it" if agent.cfg.get("lists_send", False) else "Kestrel doesn't send lists: open it and send it yourself"
+    agent.say("demo list ready", f"{out_name} is in ~/.kestrel-app/linkedin/demolists/review ({who}). {how}.\n{verdict[:200]}", True)
 
 
 def now_cut(days: int) -> int:
