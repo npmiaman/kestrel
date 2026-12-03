@@ -450,6 +450,7 @@ class Binding {
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
     });
+    else if (m.type === 'renameDocument') this.hub.renameDocument(Number(m.id));
     else if (m.type === 'revealDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(d.pdf)), () => {});
     else if (m.type === 'openDocument') this.hub.fleet.getJson(`/v1/documents/${Number(m.id)}`).then(d => this.hub.openDocument(d),
       e => vscode.window.showWarningMessage(`Couldn't open that document: ${e.message || e}`));
@@ -840,6 +841,21 @@ class Hub {
     } catch (x) { vscode.window.showErrorMessage(String(x.message || x)); return; }
     vscode.window.showInformationMessage(`Sent to ${e.to_name} (${e.to_email}).`);
     for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
+  }
+  // Rename a document from the Home list: its PDF file gets the new name (the number inside it stays).
+  async renameDocument(id) {
+    let d;
+    try { d = await this.fleet.getJson(`/v1/documents/${id}`); } catch (e) { vscode.window.showWarningMessage(`Couldn't find that document: ${e.message || e}`); return; }
+    const stem = d.file_name.replace(/\.pdf$/i, '');
+    const name = await vscode.window.showInputBox({ title: `Rename ${d.kind} ${d.number}`, value: stem, valueSelection: [0, stem.length], ignoreFocusOut: true,
+      prompt: 'The new name for the PDF (.pdf is added). The number inside it stays the same.', validateInput: v => (v.trim() ? null : 'Give it a name') });
+    if (name === undefined || name.trim() === stem) return;
+    let r;
+    try { r = await this.fleet.request('PATCH', `/v1/documents/${id}`, { name: name.trim() }); } catch (e) { vscode.window.showErrorMessage(`Couldn't rename it: ${e.message || e}`); return; }
+    const tab = this.docs && this.docs.get(d.pdf);
+    if (tab) { tab.dispose(); this.openDocument(r); }
+    for (const b of this.bindings) { b.onMessage({ type: 'documents' }); b.onMessage({ type: 'dashboard' }); }
+    vscode.window.setStatusBarMessage(`Renamed to ${r.file_name}`, 4000);
   }
   // The trash: restore a document to its client's folder, erase one for good, or empty it (both erasing ones ask first).
   async trashAction(op, id) {

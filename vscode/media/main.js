@@ -4,6 +4,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
   const GL = {
+    pencil: '<path d="M3 13l.9-3.4 6.6-6.6 2.5 2.5-6.6 6.6z"/><path d="M9.3 4.2l2.5 2.5"/>',
     user: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.8-2.6 2.7-4 5-4s4.2 1.4 5 4"/>',
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
     image: '<rect x="2.5" y="3" width="11" height="10" rx="1.2"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5l-3-3-5.5 5.5"/>',
@@ -559,7 +560,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.29';
+  const UI_VERSION = '0.7.30';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -924,10 +925,11 @@
   handlers.documents = m => { allDocs = m.items || []; trashDocs = m.trash || []; if (view === 'home') renderDash(); };
   const fmtAmt = (a, c) => a == null ? '' : `${c || 'INR'} ${Number(a).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const docRow = x => `<div class="drowwrap"><button class="crow" data-act="openDoc" data-doc="${x.id}" title="Preview ${esc(x.number)}">`
-    + `<span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span><span class="ct"><b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'}</span>`
+    + `<span class="cst">${gl(x.kind === 'invoice' ? 'file' : 'agreement', 12)}</span><span class="ct">${x.name ? `<b>${esc(x.name)}</b> <span class="dmut">${esc(x.number)}</span>` : `<b>${esc(x.number)}</b> ${x.kind === 'invoice' ? 'Invoice' : 'Agreement'}`}</span>`
     + `${x.missing && (x.missing.length || x.missing > 0) ? `<span class="dmut cq warn">${Array.isArray(x.missing) ? x.missing.length : x.missing} missing</span>` : ''}`
     + `${x.amount != null ? `<span class="dmut cc">${esc(fmtAmt(x.amount, x.currency))}</span>` : ''}<span class="dmut cc">${esc(x.date || '')}</span>`
     + `<span class="dpill st-${esc(x.status)}">${esc(x.status)}</span></button>`
+    + `<button class="cdel cren" data-act="renameDoc" data-doc="${x.id}" title="Rename ${esc(x.name || x.number)}" aria-label="Rename ${x.kind} ${esc(x.number)}">${gl('pencil', 12)}</button>`
     + `<button class="cdel" data-act="deleteDoc" data-doc="${x.id}" title="Delete ${esc(x.number)}" aria-label="Delete ${x.kind} ${esc(x.number)}">${gl('trash', 12)}</button></div>`;
   // Documents: a folder per client (every client has one, even before its first document); inside, invoices and agreements.
   function docsSection(d) {
@@ -1081,6 +1083,7 @@
     else if (act === 'revealBackups') vscode.postMessage({ type: 'revealBackups' });
     else if (act === 'trash') vscode.postMessage({ type: 'trashAction', op: b.dataset.op, id: Number(b.dataset.doc) });
     else if (act === 'deleteDoc') vscode.postMessage({ type: 'deleteDocument', id: Number(b.dataset.doc) });
+    else if (act === 'renameDoc') vscode.postMessage({ type: 'renameDocument', id: Number(b.dataset.doc) });
     else if (act === 'revealDocs') vscode.postMessage({ type: 'revealDocument', id: Number(b.dataset.doc) });
     else if (act === 'openChat') { vscode.postMessage({ type: 'open', id: b.dataset.chat }); setView('agent'); }
     else if (act === 'allChats') { setView('agent'); openHist(); }

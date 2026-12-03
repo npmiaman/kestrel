@@ -248,3 +248,33 @@ def test_a_document_moves_to_another_client_with_its_file(home):
     assert moved["client"] == "Titru" and moved["client_id"] == 2 and Path(moved["path"]).parent.name == "Titru"
     assert Path(moved["path"]).exists() and not Path(a["path"]).exists()
     assert [x["number"] for x in d.records().list(client_id=2)] == [a["number"]] and d.records().list(client_id=3) == []
+
+
+def test_a_document_can_be_renamed_and_its_pdf_follows(home):
+    inv = d.make_invoice("Titru", [{"description": "Pilot", "rate": 3000}], client_id=2)
+    old = Path(inv["path"])
+    r = d.records().rename(inv["id"], "  Titru pilot invoice.pdf ")
+    assert Path(r["path"]).name == "Titru pilot invoice.pdf" and Path(r["path"]).parent == old.parent
+    assert Path(r["path"]).exists() and not old.exists() and r["data"]["name"] == "Titru pilot invoice"
+    assert r["number"] == inv["number"]  # the number inside it doesn't change
+    other = d.make_invoice("Titru", [{"description": "Second", "rate": 1}], client_id=2)
+    assert Path(d.records().rename(other["id"], "Titru pilot invoice")["path"]).name == "Titru pilot invoice (2).pdf"
+    assert Path(d.records().rename(other["id"], "a/b:c")["path"]).name == "a b c.pdf"  # no folders sneak in
+    with pytest.raises(ValueError, match="needs a name"):
+        d.records().rename(inv["id"], " .pdf ")
+    d.records().delete(inv["id"])
+    with pytest.raises(ValueError, match="restore it"):
+        d.records().rename(inv["id"], "x")
+
+
+def test_the_app_renames_a_document(app):
+    from kestrel.desktop import api_key
+    h = {"X-API-Key": api_key()}
+    app.post("/api/clients", json={"name": "Titru"})
+    app.put("/v1/billing", json=US, headers=h)
+    doc = app.post("/v1/documents/invoice", json={"client": "Titru", "items": [{"description": "Pilot", "rate": 3000}]}, headers=h).json()
+    r = app.patch(f"/v1/documents/{doc['id']}", json={"name": "Titru December"}, headers=h)
+    assert r.status_code == 200 and r.json()["file_name"] == "Titru December.pdf" and r.json()["status"] == "draft"
+    row = app.get("/v1/documents", headers=h).json()[0]
+    assert row["name"] == "Titru December" and row["file_name"] == "Titru December.pdf"
+    assert app.patch(f"/v1/documents/{doc['id']}", json={"name": "  "}, headers=h).status_code == 400

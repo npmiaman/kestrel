@@ -178,6 +178,31 @@ class Records:
                       (client, int(client_id), str(dest), json.dumps(data), did))
         return self.get(did) or {"id": did, "client": client}
 
+    def rename(self, did: int, name: str) -> dict:
+        """Give a document a new name: its PDF file is renamed (same folder, ".pdf" kept, " (2)" if taken) and the name is what the
+        panel shows. What's printed inside the PDF (the invoice number) doesn't change. A trashed one is restored first."""
+        name = re.sub(r"[/\\:\x00-\x1f]+", " ", str(name or "")).strip()
+        name = re.sub(r"\.pdf$", "", name, flags=re.I).strip().strip(".")[:120].strip()
+        if not name:
+            raise ValueError("a document needs a name")
+        with self.con() as c:
+            r = c.execute("SELECT * FROM documents WHERE id=?", (did,)).fetchone()
+            if not r or r["status"] == "deleted":
+                raise ValueError(f"no document {did}" if not r else "restore it from the trash before renaming it")
+            src = Path(r["path"])
+            dest, n = src.with_name(f"{name}.pdf"), 2
+            while dest.exists() and dest != src:
+                dest = src.with_name(f"{name} ({n}).pdf")
+                n += 1
+            if dest != src:
+                if src.exists():
+                    src.replace(dest)
+                for f in src.parent.joinpath(".previews").glob(f"{src.stem}-p*.png"):
+                    f.unlink(missing_ok=True)
+            data = dict(json.loads(r["data"]), name=dest.stem)
+            c.execute("UPDATE documents SET path=?, data=? WHERE id=?", (str(dest), json.dumps(data), did))
+        return self.get(did)
+
     def list(self, client: str = "", kind: str = "", client_id: int | None = None) -> list[dict]:
         q, args = "SELECT * FROM documents WHERE status<>'deleted'", []
         if client_id is not None:

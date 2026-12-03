@@ -651,7 +651,8 @@ def make_app() -> FastAPI:
         try:
             from . import documents
             link_documents()
-            return [{k: d[k] for k in ("id", "kind", "number", "client", "client_id", "date", "amount", "currency", "status")} | {"missing": len(d["missing"])}
+            return [{k: d[k] for k in ("id", "kind", "number", "client", "client_id", "date", "amount", "currency", "status")}
+                    | {"missing": len(d["missing"]), "name": d["data"].get("name") or ""}
                     for d in documents.records().list()[:6]]
         except Exception:  # documents never break the Home view
             return []
@@ -713,7 +714,7 @@ def make_app() -> FastAPI:
         from . import documents
         documents.records().ensure_file(d["id"])  # a lost PDF file comes back from the database
         pages = [str(p) for p in documents.preview(d["path"])] if Path(d["path"]).exists() else []
-        return {"id": d["id"], "kind": d["kind"], "number": d["number"], "client": d["client"], "client_id": d.get("client_id"), "date": d["date"], "amount": d["amount"],
+        return {"id": d["id"], "kind": d["kind"], "number": d["number"], "name": d["data"].get("name") or "", "client": d["client"], "client_id": d.get("client_id"), "date": d["date"], "amount": d["amount"],
                 "currency": d["currency"], "status": d["status"], "pdf": d["path"], "file_name": Path(d["path"]).name,
                 "preview": pages, "missing": d["missing"], "data": d["data"]}
 
@@ -775,6 +776,7 @@ def make_app() -> FastAPI:
         from . import documents
         link_documents()
         return [{k: d[k] for k in ("id", "kind", "number", "client", "client_id", "date", "amount", "currency", "status", "path", "missing")}
+                | {"name": d["data"].get("name") or "", "file_name": Path(d["path"]).name}
                 for d in documents.records().list(client, kind, client_id or None)[:max(1, min(limit, 500))]]
 
     @app.get("/v1/documents/trash")
@@ -823,8 +825,11 @@ def make_app() -> FastAPI:
     @app.patch("/v1/documents/{did}")
     def v1_document_status(did: int, body: dict):
         from . import documents
-        try:
-            return doc_out(documents.records().set_status(did, str(body.get("status") or "")))
+        try:  # {"status": ...} marks it; {"name": ...} renames it (and its PDF file)
+            d = documents.records().rename(did, str(body["name"])) if "name" in body else None
+            if body.get("status") or d is None:
+                d = documents.records().set_status(did, str(body.get("status") or ""))
+            return doc_out(d)
         except ValueError as e:
             raise BadInput(str(e))
 

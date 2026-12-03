@@ -217,6 +217,11 @@ class Backend:
         where = "erased for good" if forever else "in Kestrel's documents trash (restorable from Home → Documents → Trash)"
         return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is {where}; its number won't be reused."}
 
+    def document_rename(self, id: int, name: str) -> dict:
+        d = self._api("PATCH", f"/documents/{int(id)}", {"name": name})
+        return {"id": d["id"], "name": d["name"], "file_name": d["file_name"], "pdf": d["pdf"],
+                "note": f"Renamed to {d['file_name']}. The number printed inside it is unchanged."}
+
     def document_status(self, id: int, status: str) -> dict:
         out = self._doc(self._api("PATCH", f"/documents/{int(id)}", {"status": status}))
         if out["kind"] == "invoice" and out["status"] == "paid":
@@ -1017,6 +1022,12 @@ def register(srv, backend: Backend) -> None:
     def document_status(id: int, status: str) -> dict:
         """Mark a document: invoices draft / sent / paid / cancelled; agreements draft / sent / signed / cancelled."""
         return b.document_status(id, status)
+
+    @tool
+    def document_rename(id: int, name: str) -> dict:
+        """Rename a document: its PDF file gets the new name (".pdf" added), and that's the name shown in Kestrel and used when it
+        is downloaded or emailed. The number printed inside it doesn't change."""
+        return b.document_rename(id, name)
 
     @tool
     def client_contact(client: str | None = None, poc_name: str | None = None, poc_email: str | None = None) -> dict:

@@ -72,6 +72,7 @@
     document_open: ['file', i => `Opening document ${n(i.id)}`, 'read'],
     document_delete: ['ban', i => `Deleting document ${n(i.id)}`, 'write'],
     document_status: ['check', i => `Marking document ${n(i.id)} ${n(i.status)}`, 'write'],
+    document_rename: ['pencil', i => `Renaming document ${n(i.id)} to ${n(i.name)}`, 'write'],
     client_contact: ['user', i => `${i.poc_name || i.poc_email ? 'Saving' : 'Checking'} ${i.client ? `${n(i.client)}'s` : "this client's"} point of contact`, 'write'],
     email_draft: ['mail', i => `Writing the ${i.kind === 'tracker' ? 'tracker' : 'welcome'} email to ${i.client ? n(i.client) : 'this client'}`, 'write'],
     email_edit: ['mail', i => `Changing email draft ${n(i.id)}`, 'write'],
