@@ -447,7 +447,7 @@ class Binding {
     else if (m.type === 'trashAction') this.hub.trashAction(String(m.op), Number(m.id));
     else if (m.type === 'clientContact') this.hub.editContact(Number(m.cid));
     else if (m.type === 'clientEmail') this.hub.emailClient(Number(m.cid));
-    else if (m.type === 'linkedin') this.hub.linkedin(String(m.op || ''), String(m.urn || '')).then(() => this.onMessage({ type: 'dashboard' }));
+    else if (m.type === 'linkedin') this.hub.linkedin(String(m.op || ''), String(m.urn || ''), String(m.file || '')).then(() => this.onMessage({ type: 'dashboard' }));
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
     });
@@ -821,9 +821,10 @@ class Hub {
   // Email a client's point of contact: pick which email, read the whole thing, and only "Send" sends it (from aman@trypigeon.in).
   // The LinkedIn agent's buttons on Home. Going live sends on Lakshya's and Thea's accounts, so it asks first; the app refuses
   // anyway while Lakshya's own agent is still sending (only one agent per account).
-  async linkedin(op, urn) {
+  async linkedin(op, urn, file = '') {
+    if (op === 'open_list') { if (file) vscode.env.openExternal(vscode.Uri.file(file)); return; } // opens in Excel or Numbers
     const what = { start: 'Starting the LinkedIn agent', stop: 'Stopping the LinkedIn agent', login: 'Opening the LinkedIn sign-in windows',
-      live: 'Turning LinkedIn sending on', dry: 'Back to dry run', win_done: 'Done' }[op];
+      live: 'Turning LinkedIn sending on', dry: 'Back to dry run', win_done: 'Done', approve_list: 'Approving the list' }[op];
     if (!what) return;
     if (op === 'live') {
       const ok = await vscode.window.showWarningMessage('Go live on LinkedIn?', { modal: true,
@@ -833,7 +834,7 @@ class Hub {
     }
     try {
       const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: what }, () =>
-        this.fleet.request('POST', `/v1/linkedin/${op}`, op === 'win_done' ? { urn } : {}, 60000));
+        this.fleet.request('POST', `/v1/linkedin/${op}`, op === 'win_done' ? { urn } : op === 'approve_list' ? { file } : {}, 60000));
       const res = r && r.result;
       if (op === 'login') vscode.window.showInformationMessage((res || []).join(' ') || 'Sign-in windows open.');
       else if (op !== 'win_done' && typeof res === 'string') vscode.window.showInformationMessage(`LinkedIn: ${res}`);

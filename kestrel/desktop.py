@@ -996,7 +996,10 @@ def make_app() -> FastAPI:
                 "login": lambda: manage.login([str(x) for x in b.get("accounts") or []] or None),
                 "import": lambda: manage.import_from(str(b.get("folder") or "")),
                 "do_not_contact": lambda: manage.do_not_contact(str(b.get("name") or ""), bool(b.get("remove"))),
-                "win_done": lambda: manage.win_done(str(b.get("urn") or ""))}
+                "win_done": lambda: manage.win_done(str(b.get("urn") or "")),
+                "lists": manage.lists,
+                "approve_list": lambda: manage.approve_list(str(b.get("file") or ""), str(b.get("for_name") or "")),
+                "make_list": lambda: manage.make_list(str(b.get("name") or ""), str(b.get("account") or ""))}
         if action not in acts:
             raise HTTPException(404, "no such LinkedIn action")
         return {"result": li_call(acts[action])}

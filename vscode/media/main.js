@@ -561,7 +561,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.31';
+  const UI_VERSION = '0.7.32';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -984,7 +984,7 @@
   // LinkedIn: Lakshya's agent on his and Thea's accounts (kestrel/linkedin). Dry run until someone says go live; never two senders.
   const LI_KIND = { reply: 'Reply read', callbook: 'Call link', qual1: 'Question 1', qual2: 'Question 2', qual3: 'Question 3', list: 'List',
     reminder: 'Call reminder', opener: 'Opener', won: 'Said yes', flag: 'Needs you', held: 'Held back', other_agent: "Lakshya's agent sent",
-    send_failed: 'Send failed', blocked: 'LinkedIn pushed back', list_request: 'Wants the list', opener_skipped: 'Opener skipped', call_booked: 'Call booked' };
+    send_failed: 'Send failed', blocked: 'LinkedIn pushed back', list_request: 'Wants the list', rawlist_built: 'Leads found', demolist_ready: 'Demo list ready', list_failed: 'List failed', opener_skipped: 'Opener skipped', call_booked: 'Call booked' };
   const liKind = k => { const dry = k.startsWith('dry_'), b = dry ? k.slice(4) : k;
     return (/^FU\d$/.test(b) ? `Follow-up ${b.slice(2)}` : LI_KIND[b] || b.replace(/_/g, ' ')) + (dry ? ' (would send)' : ''); };
   function linkedinSection(li) {
@@ -1021,6 +1021,14 @@
         + `<span><b>${esc(f.name || f.account)}</b> <span class="dmut">${esc(liKind(f.kind))} · ${esc(f.account)}</span> ${esc((f.text || '').slice(0, 160))}${f.reason ? ` <span class="dmut">(${esc(f.reason)})</span>` : ''}</span>`
         + `<span class="dside">${esc(agoS(f.at))}</span></div>`).join('')}</div>`
       : `<div class="dquiet">${gl('check', 12)} Nothing needs you.</div>`;
+    const L = li.lists || {}, review = L.review || [], building = (L.waiting || []).length;
+    h += `<div class="dh"><span>Demo lists</span><span class="dsub">Reddit leads for people who said yes to a list</span></div>`;
+    if (building) h += `<div class="dquiet">${gl('pulse', 12)} ${building} being made: ${esc((L.waiting || []).map(w => w.brand || w.name).slice(0, 6).join(', '))}</div>`;
+    h += review.length ? `<div class="dcard dchats">${review.map(f => `<div class="drowwrap trow"><span class="cst">${gl('sheet', 12)}</span>`
+        + `<span class="ct"><b>${esc(f.file.replace(/\.xlsx$/, ''))}</b>${f.verdict ? ` <span class="dmut">${esc(f.verdict.slice(0, 140))}</span>` : ''}</span>`
+        + `<button class="db sm" data-act="li" data-op="open_list" data-file="${esc(f.path)}">Open</button>`
+        + `<button class="db sm pri" data-act="li" data-op="approve_list" data-file="${esc(f.file)}">Approve</button></div>`).join('')}</div>`
+      : `<div class="dquiet">${gl('check', 12)} No lists waiting for a look.${(L.approved || []).length ? ` ${L.approved.length} approved, going out ${li.dry_run ? 'once live' : 'on the next check'}.` : ''}</div>`;
     const recent = (li.recent || []).slice(0, 15);
     h += `<div class="dh"><span>Recent</span><span class="dsub">last 3 days</span><span class="sp"></span><button class="dl" data-act="liAsk" data-q="What did the LinkedIn agent do today?">Ask Kestrel</button></div>`;
     h += recent.length ? `<div class="dcard">${recent.map(e => `<div class="drow${e.kind.startsWith('dry_') ? ' mut' : ''}">${gl('linkedin', 12)}<span><b>${esc(liKind(e.kind))}</b> ${esc(e.name || '')} <span class="dmut">${esc(e.account || '')}</span></span><span class="dside">${esc(agoS(e.at))}</span></div>`).join('')}</div>`
@@ -1149,7 +1157,7 @@
     }
     else if (act === 'todoRun') { pickClient(null); setView('agent'); input.value = "Go through today's to-do list."; input.dispatchEvent(new Event('input')); }
     else if (act === 'liAsk') { pickClient(null); setView('agent'); input.value = b.dataset.q; input.dispatchEvent(new Event('input')); input.focus(); }
-    else if (act === 'li') vscode.postMessage({ type: 'linkedin', op: b.dataset.op, urn: b.dataset.urn || '' });
+    else if (act === 'li') vscode.postMessage({ type: 'linkedin', op: b.dataset.op, urn: b.dataset.urn || '', file: b.dataset.file || '' });
   });
   dash.addEventListener('keydown', e => { if (e.target.id === 'todoNew' && e.key === 'Enter') { e.preventDefault(); dash.querySelector('[data-act="todoSave"]').click(); } if (e.target.id === 'todoNew' && e.key === 'Escape') { todoAdding = false; renderDash(); } });
   handlers.dashboard = m => {

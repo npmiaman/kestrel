@@ -124,8 +124,52 @@ def _collect(work: Path, job: dict, brand: str) -> dict:
             "users": res.get("users", []), "verdict": verdict}
 
 
+def make_list_skill(job: dict, cfg: dict) -> dict:
+    """Aman's reddit-leads skill (kestrel/leads) finds the people and writes <slug>demolist.xlsx. It lands in
+    demolists/inbox with the asker's name beside it, where Lakshya's demo-list process turns it into the list they get."""
+    import os
+    import re
+    import shutil
+    import time
+    from ..leads import skill_dir
+    home = Path(job["out_dir"]).parents[1]  # ~/.kestrel-app/linkedin
+    brand, website = job.get("brand") or "", job.get("website") or ""
+    if not website:  # find the brand's site first (Claude reads it; no Reddit involved)
+        pl = lists.plan(cfg.get("claude_cmd", "claude"), brand, "", job["name"], job.get("headline", ""), job.get("thread", ""))
+        website, brand = pl.get("website") or "", brand or pl.get("brand") or ""
+    if not website:
+        return {"error": "couldn't find the brand's website"}
+    slug = re.sub(r"[^a-z0-9]+", "", (brand or job["name"]).lower()) or "brand"
+    work = Path(os.path.expanduser(cfg.get("leads_dir") or "~/.kestrel-app/leads")) / f"{slug}-{int(time.time())}"
+    work.mkdir(parents=True, exist_ok=True)
+    sk = skill_dir()
+    shutil.copy(sk / "SKILL.md", work / "SKILL.md")
+    shutil.copytree(sk / "reference", work / "reference", dirs_exist_ok=True)
+    p = (sk / "run.md").read_text()
+    for k, v in {"NAME": job["name"], "HEADLINE": job.get("headline", "") or "unknown", "BRAND": brand or "unknown", "WEBSITE": website,
+                 "THREAD": (job.get("thread", "") or "")[-4000:] or "(not read)", "WORK": str(work), "SLUG": slug,
+                 "COUNT": str(cfg.get("demo_list_size", 10)), "SEEN": ", ".join(job.get("seen_users", [])[-300:]) or "none"}.items():
+        p = p.replace("{{" + k + "}}", v)
+    os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")  # `kestrel` from this venv
+    tools = "Read,Write,Edit,Glob,Grep,Bash(kestrel leads:*),Bash(mkdir:*),Bash(ls:*),Bash(cd:*),WebFetch,WebSearch"
+    brain.run(p, cfg.get("claude_cmd", "claude"), cwd=str(work), tools=tools, timeout=int(cfg.get("demo_list_minutes", 60)) * 60)
+    res = json.loads((work / "result.json").read_text()) if (work / "result.json").exists() else {}
+    xlsx = work / f"{slug}demolist.xlsx"
+    if res.get("error") or not xlsx.exists():
+        return {"error": res.get("error") or "the skill produced no sheet", "work": str(work)}
+    inbox = home / "demolists" / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    shutil.copy(xlsx, inbox / xlsx.name)
+    (inbox / f"{slug}demolist.txt").write_text(f"{job['name']}\n")  # line 1: who it's for (demolist_done matches on it)
+    return {"inbox": str(inbox / xlsx.name), "work": str(work), "brand": res.get("brand") or brand, "website": res.get("website") or website,
+            "count": res.get("count"), "good": res.get("good"), "users": res.get("users", []),
+            "verdict": (work / "verdict.md").read_text()[:600] if (work / "verdict.md").exists() else ""}
+
+
 def make_list(job: dict, cfg: dict) -> dict:
     src = cfg.get("list_source", "kestrel")
+    if src == "skill":
+        return make_list_skill(job, cfg)
     if src == "kestrel":
         return make_list_kestrel(job, cfg)
     if src == "claude":

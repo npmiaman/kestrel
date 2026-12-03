@@ -329,6 +329,12 @@ class Agent:
             return
         if any(j.get("type") == "list" and j.get("urn") == c["urn"] for j in (self.store.get("jobs") or [])):
             return  # already queued
+        if self.cfg.get("list_source") == "skill":  # the finished list comes back through demolists/ and goes to whoever waits for it
+            w = self.store.get("waiting_lists") or []
+            if not any(x["urn"] == c["urn"] for x in w):
+                w.append({"acct": a, "urn": c["urn"], "name": name, "first": c["first"], "headline": c.get("headline", ""),
+                          "brand": t.get("company", "") or self.brand_for(name), "at": time.time(), "src": src})
+                self.store.set("waiting_lists", w)
         d = self.cfg.get("list_delay_min", 30) if delay_min is None else delay_min
         self.store.mark("listq", f"{a}:{c['urn']}", {"name": name})
         self.queue_job({"type": "list", "acct": a, "urn": c["urn"], "name": name, "first": c["first"], "headline": c.get("headline", ""),
@@ -355,10 +361,13 @@ class Agent:
                         (self.on_opener if job["type"] == "opener" else self.on_list)(job, res)
                 except Exception as e:
                     log.error("job result %s: %s\n%s", job["id"], e, traceback.format_exc())
-        if self.dry or self.once:
+        if self.once:
             return
         q = self.store.get("jobs") or []
-        due = [j for j in q if j["type"] in ("opener", "list", "demolist") and j["due"] <= time.time()]
+        kinds = ("opener", "list", "demolist")
+        if self.dry:  # building lists isn't sending, so a dry run builds them too (openers wait for live)
+            kinds = ("list", "demolist") if self.cfg.get("lists_in_dry_run", True) else ()
+        due = [j for j in q if j["type"] in kinds and j["due"] <= time.time()]
         if not due:
             return
         r = self.cfg.get("reddit") or {}
@@ -366,7 +375,7 @@ class Agent:
             due = [j for j in due if j["type"] != "list"]
             if not due:
                 return
-        elif self.cfg.get("list_source", "claude") == "claude":
+        elif self.cfg.get("list_source", "claude") in ("claude", "skill"):
             pass
         elif self.cfg.get("list_source") == "kestrel" and not (self.cfg.get("kestrel") or {}).get("demo_profile_id"):
             if not self.store.get("warned_kestrel"):
@@ -396,12 +405,16 @@ class Agent:
         job["seen_users"] = self.store.get("list_users") or []
         (jd / f"{job['id']}.json").write_text(json.dumps(job, ensure_ascii=False))
         self.store.set("job_running", job)
-        self.doing({"list": "Building list for ", "demolist": "Building the demo list from your raw file: "}.get(job["type"], "Checking website for opener: ") + job.get("name", ""))
+        self.doing({"list": "Finding Reddit leads for " if self.cfg.get("list_source") == "skill" else "Building list for ", "demolist": "Building the demo list from your raw file: "}.get(job["type"], "Checking website for opener: ") + job.get("name", ""))
         self.proc = subprocess.Popen([sys.executable, "-m", "kestrel.linkedin.worker", str(jd / f"{job['id']}.json")], cwd=str(REPO))
         log.info("worker started: %s %s", job["type"], job.get("name"))
 
     def on_list(self, job, res):
         a, name = job["acct"], job["name"]
+        if res.get("inbox") and not res.get("error"):  # the skill's raw list: Lakshya's process takes it from demolists/inbox
+            self.store.event(a, "rawlist_built", name, res.get("verdict", ""), brand=res.get("brand"), count=res.get("count"), good=res.get("good"))
+            self.say("leads found", f"{name} ({res.get('brand') or '?'}): {res.get('count')} leads, {res.get('good')} good. Making their demo list now.")
+            return
         if res.get("error"):
             self.store.event(a, "list_failed", name, res["error"])
             self.say("list not built", f"{name} ({a}): {res['error']}. You'll need to send this one yourself.", True)

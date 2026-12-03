@@ -18,7 +18,7 @@ PLIST = Path("~/Library/LaunchAgents").expanduser() / f"{LABEL}.plist"
 EXAMPLE = Path(__file__).with_name("config.example.json")
 # from Lakshya's config.json: the lists and settings that carry his history. Never his Gmail, billing or tokens.
 CARRY = ("do_not_contact", "lists_already_sent", "openers_hold", "sequence_start", "list_backlog_since", "send_hours_ist",
-         "caps", "gap_seconds", "followup_scan_ist", "poll_seconds", "list_delay_min", "lists_auto_send", "list_source")
+         "caps", "gap_seconds", "followup_scan_ist", "poll_seconds", "list_delay_min", "lists_auto_send")  # not list_source: Kestrel builds lists with the skill
 
 
 def cfg_path() -> Path:
@@ -290,6 +290,53 @@ def wins() -> list[dict]:
     return Store(str(p)).get("wins") or []
 
 
+def lists() -> dict:
+    """Demo lists: people waiting for one, lists ready for a look (review/), approved (go out on the next check), sent."""
+    base = HOME / "demolists"
+    files = lambda d: sorted(({"file": f.name, "path": str(f), "at": f.stat().st_mtime,
+                               "verdict": (f.with_name(f.stem.removesuffix(" Demo List") + " verdict.md").read_text()[:400]
+                                           if f.with_name(f.stem.removesuffix(" Demo List") + " verdict.md").exists() else "")}
+                              for f in (base / d).glob("*.xlsx")), key=lambda x: -x["at"]) if (base / d).exists() else []
+    cfg = setup()
+    st = _store(cfg.get("dry_run", True))
+    return {"waiting": [{k: w.get(k) for k in ("name", "brand", "acct", "at")} for w in (st.get("waiting_lists") or [])] if st else [],
+            "building": files("inbox"), "review": files("review"), "approved": files("approved"), "sent": files("sent")[:20],
+            "source": cfg.get("list_source", "skill")}
+
+
+def approve_list(file: str, for_name: str = "") -> str:
+    """Move a finished list from review/ to approved/: it goes out on LinkedIn on the next check (live only)."""
+    base = HOME / "demolists"
+    src = base / "review" / Path(file).name
+    if not src.exists():
+        raise ValueError(f"no list called {Path(file).name} waiting for a look")
+    dest = base / "approved" / src.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if for_name:
+        dest.with_suffix(".txt").write_text(for_name.strip() + "\n")
+    else:  # who asked, when exactly one person waiting matches the brand
+        brand = src.stem.removesuffix(" Demo List").replace(" ", "").lower()
+        st = _store(setup().get("dry_run", True))
+        hits = [w for w in (st.get("waiting_lists") or [] if st else []) if w.get("brand") and w["brand"].replace(" ", "").lower() == brand]
+        if len(hits) == 1:
+            dest.with_suffix(".txt").write_text(hits[0]["name"] + "\n")
+    src.rename(dest)
+    return f"{src.name} approved" + (" and goes out on the next check" if not setup().get("dry_run", True) else " (dry run: it goes out once Kestrel is live)")
+
+
+def make_list(name: str, account: str = "") -> str:
+    """Build a demo list for someone in a LinkedIn conversation (the agent finds the thread and queues it)."""
+    cfg = setup()
+    acct = account or next(iter(cfg["accounts"]))
+    if acct not in cfg["accounts"]:
+        raise ValueError(f"no LinkedIn account called {acct}: {', '.join(cfg['accounts'])}")
+    f = HOME / "control.json"
+    cmd = json.loads(f.read_text()) if f.exists() else {}
+    cmd.setdefault("add_lists", []).append({"name": name.strip(), "acct": acct})
+    f.write_text(json.dumps(cmd, ensure_ascii=False))
+    return f"queued: {name} on {acct}'s account" + ("" if running() else " (start the LinkedIn agent to build it)")
+
+
 def win_done(urn: str) -> list[dict]:
     """Aman has dealt with this yes (client and documents made in Kestrel): take it off the queue."""
     st = _store(False)
@@ -305,7 +352,7 @@ def overview(hours: float = 72) -> dict:
     s = status()
     c = compare(48)
     ev = events(hours)
-    return {**s, "wins": wins(), "flags": flags(hours)[:30],
+    return {**s, "wins": wins(), "flags": flags(hours)[:30], "lists": lists(),
             "compare": {k: len(c[k]) for k in ("both", "his_only", "ours_only")},
             "sent": {k: sum(1 for e in ev if e["kind"] == k or e["kind"] == "dry_" + k or (k == "followups" and e["kind"].removeprefix("dry_").startswith("FU")))
                      for k in ("reply", "callbook", "opener", "followups", "list")},

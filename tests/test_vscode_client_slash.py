@@ -452,3 +452,14 @@ def test_linkedin_buttons_go_to_the_extension(panel):
 def test_linkedin_section_when_not_set_up(panel):
     show_linkedin(panel, None)
     assert "Not set up yet" in panel.inner_text(".dmain")
+
+
+def test_demo_lists_wait_for_a_look_and_approve(panel):
+    li = linkedin_data(lists={"waiting": [{"name": "Mayank Jain", "brand": "Gud Gum"}], "review": [
+        {"file": "Oh G Snack Demo List.xlsx", "path": "/tmp/Oh G Snack Demo List.xlsx", "at": 1, "verdict": "kept 9 of 40"}], "approved": []})
+    show_linkedin(panel, li)
+    text = panel.inner_text(".dmain")
+    assert "1 being made: Gud Gum" in text and "Oh G Snack Demo List" in text and "kept 9 of 40" in text
+    panel.click("[data-act='li'][data-op='approve_list']")
+    panel.click("[data-act='li'][data-op='open_list']")
+    assert [(m["op"], m["file"]) for m in sent(panel, "linkedin")] == [("approve_list", "Oh G Snack Demo List.xlsx"), ("open_list", "/tmp/Oh G Snack Demo List.xlsx")]

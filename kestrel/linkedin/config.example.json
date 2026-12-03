@@ -61,6 +61,9 @@
     "client_secret": "",
     "user_agent": ""
   },
-  "list_source": "kestrel",
+  "list_source": "skill",
+  "demo_list_size": 10,
+  "demo_list_minutes": 60,
+  "lists_in_dry_run": true,
   "lists_auto_send": true
 }

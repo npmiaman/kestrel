@@ -84,7 +84,7 @@ def demolists(agent) -> None:
                          "raw_stem": raw.stem})
         agent.say("raw list received", f"Building the {brand} list from {raw.name} now.")
 
-    for f in sorted((base / "approved").glob("*.xlsx")):
+    for f in sorted((base / "approved").glob("*.xlsx")) if not agent.dry else []:
         brand = re.sub(r"(?i)\s*demo\s*list$", "", f.stem).strip()
         who = [t for t in agent.targets if rules.norm(t.get("company")) == rules.norm(brand)]
         side = f.with_suffix(".txt")  # optional: "Firstname Lastname" on line 1 when the brand isn't in the targets
@@ -139,7 +139,7 @@ def demolist_done(agent, job: dict, res: dict) -> None:
     if not hits and side.exists():
         who = rules.norm(side.read_text().strip().splitlines()[0]) if side.read_text().strip() else ""
         hits = [w for w in waiting if rules.norm(w["name"]) == who]
-    if len(hits) == 1 and agent.cfg.get("lists_auto_send", True):
+    if len(hits) == 1 and agent.cfg.get("lists_auto_send", True) and not agent.dry:
         w = hits[0]
         acc = agent.ready(w["acct"])
         if acc:
