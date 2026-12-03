@@ -164,3 +164,27 @@ def test_backups_include_the_linkedin_agent():
 def test_prompts_ship_with_the_package():
     for name in ("triage.md", "reply.md", "chatflow.md", "opener.md", "demolists_process.md", "list_kestrel.md"):
         assert (PKG / "prompts" / name).exists(), name
+
+
+def test_prices_are_never_quoted_by_the_agent():
+    from kestrel.linkedin import rules
+    for t in ("Our plans start at ₹15,000/month.", "It's $50 a month", "Rs 15000", "15k per month", "USD 100", "2 lakh", "100 per month"):
+        assert rules.quotes_price(t), t
+    for t in ("We'll publish 10 posts and around 100 comments every month.", "I'd love to send you 10 real Reddit threads",
+              "a quick 20-minute call", "https://calendly.com/aman-trypigeon/30min", "In 2026 we started"):
+        assert not rules.quotes_price(t), t
+    prompts = "\n".join((PKG / "prompts" / n).read_text() for n in ("chatflow.md", "reply.md", "triage.md"))
+    for word in ("₹", "15,000", "$50", "$100"):
+        assert word not in prompts, word
+
+
+def test_a_drafted_reply_with_a_price_is_flagged_not_sent(tmp_path, monkeypatch):
+    ag = make_agent(tmp_path, monkeypatch, dry=False)
+    ag.has_claude = True
+    monkeypatch.setattr(A.brain, "run", lambda *a, **k: '{"action":"reply","text":"Our plans start at ₹15,000/month.","reason":""}')
+    th = {"u5": thread("u5", "Asha", "M", [{"mine": True, "ago_h": 30, "text": "opener"}, {"mine": False, "ago_h": 1, "text": "what does it cost?"}])}
+    acc = FakeAcc("Lakshya", th)
+    out = ag.auto_reply(acc, th["u5"], th["u5"]["msgs"], "what does it cost?", "Asha M")
+    assert out.startswith("NEEDS YOU") and acc.sent == []
+    ev = [e for e in ag.store.events_since(0) if e["kind"] == "flag"]
+    assert ev and "15,000" in ev[0]["draft"]

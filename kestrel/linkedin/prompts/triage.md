@@ -8,7 +8,7 @@ Fields (all booleans except summary and time_text):
 - "list_request": they want the list in any form (includes plain_yes, and yes + a question).
 - "won": they agreed to pay or start a paid plan, or asked for an invoice, payment details or the agreement.
 - "stop": they said no, not interested, or asked us to stop messaging.
-- "needs_lakshya": anything else that needs a human answer (questions about how it works, pricing, who we are, why free, accounts, proof, investors, legal, money beyond $50/mo or $100/mo, deal changes, anything unsure).
+- "needs_lakshya": anything else that needs a human answer (questions about how it works, pricing, who we are, why free, accounts, proof, investors, legal, any price or money question (prices are set per deal), deal changes, anything unsure).
 - "d2c_founder": they are a founder, cofounder or owner of a consumer brand that sells its own physical products to consumers (D2C). Judge from their headline and the thread. false for agencies, B2B, SaaS, services, investors, employees, students.
 - "summary": one short line, max 120 chars, of what they want.
 

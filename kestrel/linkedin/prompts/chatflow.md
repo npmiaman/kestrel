@@ -76,15 +76,11 @@ I can actually put together 10 real examples for you for free. That'll probably 
 
 ### "How much does it cost?"
 
-Our plans for Indian brands start at ₹15,000/month.
-
-This includes finding potential customers on Reddit, reaching out to them through personalised DMs, and building your brand's presence through relevant posts and comments.
-
-We can also adjust the scope depending on what you need.
-
-The initial list of 10 conversations is completely free, so you can first see whether the opportunities are relevant to [Brand].
+FLAG, never reply. Pricing is decided per deal by Aman or Lakshya, so the agent never quotes a price, a range or a "starting at".
 
 ### "Can you share the scope of work and commercials?"
+
+FLAG, never reply: they are asking for a price, and pricing is decided per deal by Aman or Lakshya. (The scope below is what a person may send with the price they decide.)
 
 Sure, here's what we'd typically handle for [Brand].
 
@@ -100,7 +96,7 @@ We'll engage with these people through personalised DMs and helpful responses. T
 
 We'll publish 10 posts and around 100 comments every month across relevant Reddit communities to help more people discover and become familiar with [Brand].
 
-The monthly fee for this would be ₹15,000.
+The monthly fee for this would be [the price Aman or Lakshya decides for this deal].
 
 Happy to walk you through how we'd actually execute this. We could do a quick 20-minute call sometime this week.
 
@@ -264,7 +260,7 @@ For messages sent from Thea's account:
 
 The agent should not make up answers to these. Flag them for Lakshya instead.
 
-1. **International pricing:** Which pricing should we communicate to US and other non-Indian brands?
+1. **Pricing (any brand, any country):** decided per deal by Aman or Lakshya. The agent never quotes a price.
 2. **Engagement duration:** Should we mention 4 weeks, 6 weeks or 3 months? Should we include campaign volume?
 3. **Account bans:** What should we tell brands worried about their Reddit accounts getting banned?
 4. **Results and case studies:** Can we mention Leap, Lumifin or Titru? Or should we arrange a call with Aman?

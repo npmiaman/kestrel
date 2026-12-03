@@ -270,6 +270,9 @@ class Agent:
             r = brain._json(brain.run(p, self.cfg.get("claude_cmd", "claude"), timeout=180))
         except Exception as e:
             return f"reply not written ({e})"[:80]
+        if r.get("action") == "reply" and r.get("text") and rules.quotes_price(r["text"]):
+            r = {"action": "flag", "reason": "the drafted reply named a price; prices are decided per deal",
+                 "draft": r["text"]}
         if r.get("action") == "reply" and r.get("text"):
             fresh = acc.msgs(c["urn"])
             if not rules.waiting_on_us(fresh):
@@ -278,7 +281,7 @@ class Agent:
                 return "replied: " + r["text"][:80]
             return "reply failed"
         if r.get("action") == "flag":
-            self.store.event(a, "flag", name, new, reason=r.get("reason"))
+            self.store.event(a, "flag", name, new, reason=r.get("reason"), draft=r.get("draft", ""))
             return "NEEDS YOU: " + (r.get("reason") or "")[:100]
         return "no reply needed"
 

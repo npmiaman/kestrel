@@ -111,6 +111,15 @@ TIME_RE = re.compile(r"\b(\d{1,2}(:\d{2})?\s?(am|pm)|tomorrow|today|tonight|mond
 PLAIN_YES_RE = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok|okay|sounds good|go ahead|please share|please do|send (them|it) over|share (it|them)|would love (to see )?(them|that|it)?|why not|definitely|absolutely|of course)[\s!.,]*(please|thanks|thank you|sure)?[\s!.,🙂😊👍]*$", re.I)
 
 
+# prices are decided per deal by a person (Aman, 3 Dec 2026): a reply that names one never goes out on its own
+PRICE_RE = re.compile(r"[₹$€£]\s?\d|\b(rs\.?|inr|usd|eur|gbp)\s?\d|\d[\d,.]*\s?(k|lakh|lakhs|lac|rupees|dollars|usd|inr)\b"
+                      r"|\d\s?(/|per |a )(month|mo|week|year)\b", re.I)
+
+
+def quotes_price(text: str) -> bool:
+    return bool(PRICE_RE.search(text or ""))
+
+
 def looks_like_call(text: str) -> bool:
     return bool(CALL_STRONG_RE.search(text or ""))
 
