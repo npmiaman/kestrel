@@ -147,9 +147,27 @@ function askedToSend(text) {
   return /\bsend\b/i.test(t) && !/\b(don'?t|do not|never|not|no)\s+(\w+\s+)?send\b/i.test(t);
 }
 
+// LinkedIn: turning dry run off makes Kestrel send on Lakshya's and Thea's accounts. Only when the person's latest message asks to go live.
+const LIVE_REASON = 'Blocked: the LinkedIn agent only goes live when Aman (or Lakshya) asks for it in their own message, e.g. "go live on LinkedIn". '
+  + 'Their latest message doesn\'t. Tell them it is ready and wait for them to say so.';
+function goesLive(toolName, input) {
+  const name = String(toolName || ''), inp = input || {};
+  if (/^mcp__kestrel\w*__linkedin_go_live$/.test(name)) return true;
+  if (/^(Bash|mcp__.*(BASH|WORKBENCH|EXECUTE).*)$/i.test(name)) {
+    const code = String(inp.command || inp.code_to_execute || inp.code || JSON.stringify(inp));
+    return /linkedin\s+live\b|\/v1\/linkedin\/live|go_live\(|"dry_run"\s*:\s*false|dry_run\W+False/i.test(code);
+  }
+  return false;
+}
+function askedToGoLive(text) {
+  const t = String(text || '');
+  return /\blive\b/i.test(t) && !/\b(don'?t|do not|never|not|no)\s+(\w+\s+){0,2}live\b/i.test(t);
+}
+
 // The hook's verdict for one tool call: null to let it run, or the reason it's refused. ask: what the person typed for this run.
 function check(toolName, input, trackerIds, ask = '') {
   if (sendsEmail(toolName, input) && !askedToSend(ask)) return SEND_REASON;
+  if (goesLive(toolName, input) && !askedToGoLive(ask)) return LIVE_REASON;
   const ids = [...new Set([TEMPLATE_ID, ...(trackerIds || [])])].filter(Boolean);
   const name = String(toolName || ''), inp = input || {};
   if (!/composio/i.test(name) || !idsIn(inp, ids).length) return null; // only calls that touch a tracker
@@ -163,7 +181,7 @@ function check(toolName, input, trackerIds, ask = '') {
   return null;
 }
 
-module.exports = { TEMPLATE_ID, check, parseRange, dataWrite, checkSlug, checkHttp, checkCode, REASON, SEND_REASON, sendsEmail, askedToSend };
+module.exports = { TEMPLATE_ID, check, parseRange, dataWrite, checkSlug, checkHttp, checkCode, REASON, SEND_REASON, sendsEmail, askedToSend, LIVE_REASON, goesLive, askedToGoLive };
 
 if (require.main === module) { // the hook: deny with a reason Claude reads, or say nothing and let the call run
   let raw = '';

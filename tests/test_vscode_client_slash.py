@@ -380,7 +380,7 @@ def test_the_sidebar_switches_sections_and_overview_links_to_them(panel):
     d["documents_total"] = 3
     panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
     panel.wait_for_selector(".dni.on")
-    assert [panel.locator(".dni").nth(i).get_attribute("title") for i in range(5)] == ["Overview", "Clients", "Documents", "Chats", "To-do"]
+    assert [panel.locator(".dni").nth(i).get_attribute("title") for i in range(6)] == ["Overview", "Clients", "Documents", "LinkedIn", "Chats", "To-do"]
     assert panel.locator(".dni.on").get_attribute("title") == "Overview"
     panel.click(".otile[data-sec='documents']")
     assert panel.locator(".dni.on").get_attribute("title") == "Documents" and sent(panel, "documents")
@@ -405,3 +405,50 @@ def test_documents_are_folders_per_client_and_open_a_preview(panel):
     assert sent(panel, "openDocument") == [{"type": "openDocument", "id": 1}]
     panel.click("[data-act='docFolder'][data-folder='']")
     assert panel.locator(".dfold").count() == 3
+
+
+# ---- the LinkedIn agent on Home ----
+def linkedin_data(**kw):
+    import time as _t
+    now = _t.time()
+    li = {"running": True, "dry_run": True, "accounts": ["Lakshya", "Thea"], "targets": 120, "last_cycle": "2026-12-03T14:05:00+05:30",
+          "per_account": {"Lakshya": {"login": True, "fu_queue": 3}, "Thea": {"login": False}}, "doing": "Checking Thea's inbox",
+          "other_agent_last_seen": {"Lakshya": now - 3600, "Thea": 0}, "quiet_hours": 48,
+          "wins": [{"name": "Neha Shah", "brand": "Naya N Coco", "account": "Lakshya", "email": "neha@nayancoco.com", "urn": "u3", "said": "lets start", "at": now}],
+          "flags": [{"at": now - 60, "account": "Thea", "kind": "flag", "name": "Asha M", "text": "what does it cost?", "reason": "pricing"}],
+          "compare": {"both": 4, "his_only": 1, "ours_only": 2}, "sent": {},
+          "recent": [{"at": now - 30, "account": "Thea", "kind": "dry_FU2", "name": "Ravi K"}]}
+    li.update(kw)
+    return li
+
+
+def show_linkedin(panel, li):
+    panel.click("#view")
+    d = dashboard_data()
+    d["linkedin"] = li
+    panel.evaluate("d => window.postMessage({ type: 'dashboard', data: d }, '*')", d)
+    panel.wait_for_selector(".dni.on")
+    panel.click(".dni[data-sec='linkedin']")
+
+
+def test_linkedin_section_shows_wins_flags_and_the_other_agent(panel):
+    show_linkedin(panel, linkedin_data())
+    text = panel.inner_text(".dmain")
+    assert "dry run" in text and "Lakshya signed in" in text.replace("\n", " ") and "Thea not signed in" in text.replace("\n", " ")
+    assert "Lakshya's own agent is still sending" in text and "4 the same · 1 only his · 2 only Kestrel's" in text
+    assert "Neha Shah" in text and "Asha M" in text and "what does it cost?" in text and "Follow-up 2 (would send)" in text
+    panel.click("[data-act='liAsk'][data-q*='Neha Shah']")
+    assert "Neha Shah (Naya N Coco) said yes on LinkedIn" in panel.input_value("#in") and "Ask me the price" in panel.input_value("#in")
+    assert not sent(panel, "send"), "typed for you, not sent"
+
+
+def test_linkedin_buttons_go_to_the_extension(panel):
+    show_linkedin(panel, linkedin_data())
+    panel.click("[data-act='li'][data-op='live']")
+    panel.click("[data-act='li'][data-op='win_done']")
+    assert [(m["op"], m["urn"]) for m in sent(panel, "linkedin")] == [("live", ""), ("win_done", "u3")]
+
+
+def test_linkedin_section_when_not_set_up(panel):
+    show_linkedin(panel, None)
+    assert "Not set up yet" in panel.inner_text(".dmain")

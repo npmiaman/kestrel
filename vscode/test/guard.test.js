@@ -140,3 +140,17 @@ test('as a hook: the send lock reads what the person typed from the ask file', (
   fs.writeFileSync(ask, JSON.stringify({ text: 'Send it' }));
   assert.equal(run(ev, [ids, ask]), '');
 });
+
+test('the LinkedIn agent only goes live when the person asks for it', () => {
+  const { check, LIVE_REASON } = require('../guard.js');
+  const live = 'mcp__kestrel__linkedin_go_live';
+  assert.equal(check(live, {}, [], 'how is linkedin doing?'), LIVE_REASON);
+  assert.equal(check(live, {}, [], "don't go live yet"), LIVE_REASON);
+  assert.equal(check(live, {}, [], 'ok go live on linkedin'), null);
+  assert.equal(check('Bash', { command: '.venv/bin/kestrel linkedin live' }, [], 'check status'), LIVE_REASON);
+  assert.equal(check('Bash', { command: 'curl -X POST localhost:4510/v1/linkedin/live' }, [], 'check status'), LIVE_REASON);
+  assert.equal(check('Bash', { command: 'sed -i "" \'s/"dry_run": true/"dry_run": false/\' ~/.kestrel-app/linkedin/config.json' }, [], 'hm'), LIVE_REASON);
+  assert.equal(check('Bash', { command: 'kestrel linkedin status' }, [], 'check status'), null);
+  assert.equal(check('Bash', { command: 'ls' }, [], ''), null);
+  assert.equal(check('mcp__kestrel__linkedin_dry_run', {}, [], ''), null);
+});

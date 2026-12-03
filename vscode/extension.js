@@ -236,7 +236,7 @@ class Chat {
         '--setting-sources', 'local', '--permission-mode', m === 'plan' ? 'plan' : c.get('permissionMode')];
     // The guard (guard.js) runs on every MCP call in both modes: the tracker format lock, and the send lock, which lets an email go
     // only when what the person typed for this run asks to send. Their words alone go in the file, never the attachments.
-    access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*', hooks: [{ type: 'command', command: this.hub.guardCommand(this.meta.id, text) }] }] } }));
+    access.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'mcp__.*|Bash', hooks: [{ type: 'command', command: this.hub.guardCommand(this.meta.id, text) }] }] } }));
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...access,
       '--system-prompt', lib.scopePrompt(full) + '\n' + lib.voicePrompt(this.hub.fleet.me) + '\n' + MODE_PROMPT[m] + '\n' + lib.clientPrompt(client) + '\n\n' + lib.liveSnapshot(this.hub.fleet.activity, client) + '\n\n' + lib.todoLine(this.hub.fleet.todos),
       '--disable-slash-commands'];
@@ -447,6 +447,7 @@ class Binding {
     else if (m.type === 'trashAction') this.hub.trashAction(String(m.op), Number(m.id));
     else if (m.type === 'clientContact') this.hub.editContact(Number(m.cid));
     else if (m.type === 'clientEmail') this.hub.emailClient(Number(m.cid));
+    else if (m.type === 'linkedin') this.hub.linkedin(String(m.op || ''), String(m.urn || '')).then(() => this.onMessage({ type: 'dashboard' }));
     else if (m.type === 'deleteDocument') this.hub.deleteDocument(Number(m.id)).then(gone => {
       if (gone) { this.onMessage({ type: 'documents' }); this.onMessage({ type: 'dashboard' }); }
     });
@@ -818,6 +819,27 @@ class Hub {
     return true;
   }
   // Email a client's point of contact: pick which email, read the whole thing, and only "Send" sends it (from aman@trypigeon.in).
+  // The LinkedIn agent's buttons on Home. Going live sends on Lakshya's and Thea's accounts, so it asks first; the app refuses
+  // anyway while Lakshya's own agent is still sending (only one agent per account).
+  async linkedin(op, urn) {
+    const what = { start: 'Starting the LinkedIn agent', stop: 'Stopping the LinkedIn agent', login: 'Opening the LinkedIn sign-in windows',
+      live: 'Turning LinkedIn sending on', dry: 'Back to dry run', win_done: 'Done' }[op];
+    if (!what) return;
+    if (op === 'live') {
+      const ok = await vscode.window.showWarningMessage('Go live on LinkedIn?', { modal: true,
+        detail: "Kestrel will start sending on Lakshya's and Thea's accounts: replies, follow-ups, openers, lists. Make sure Lakshya's own agent "
+          + 'and his cloud tasks are stopped first, or people get every message twice. (Kestrel refuses if it has seen them send in the last 48 hours.)' }, 'Go live');
+      if (ok !== 'Go live') return;
+    }
+    try {
+      const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: what }, () =>
+        this.fleet.request('POST', `/v1/linkedin/${op}`, op === 'win_done' ? { urn } : {}, 60000));
+      const res = r && r.result;
+      if (op === 'login') vscode.window.showInformationMessage((res || []).join(' ') || 'Sign-in windows open.');
+      else if (op !== 'win_done' && typeof res === 'string') vscode.window.showInformationMessage(`LinkedIn: ${res}`);
+    } catch (e) { vscode.window.showErrorMessage(String(e.message || e)); }
+  }
+
   async emailClient(cid) {
     let c;
     try { c = (await this.fleet.getJson('/v1/clients')).find(x => x.id === cid); } catch (e) { vscode.window.showWarningMessage(`Couldn't load the client: ${e.message || e}`); return; }

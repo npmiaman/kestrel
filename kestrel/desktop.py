@@ -657,6 +657,15 @@ def make_app() -> FastAPI:
         except Exception:  # documents never break the Home view
             return []
 
+    def linkedin_now() -> dict | None:
+        try:
+            from .linkedin import manage
+            if not manage.cfg_path().exists():
+                return None
+            return manage.overview(72)
+        except Exception as e:  # the LinkedIn agent never breaks the Home view
+            return {"error": str(e)[:200]}
+
     # ---- the VS Code panel's Home: everything at a glance in one call
     @app.get("/v1/dashboard")
     def v1_dashboard():
@@ -692,7 +701,8 @@ def make_app() -> FastAPI:
                 "limits": {k: {"used": used.get(k, 0), "cap": lim.get(key)} for k, key in KINDS.items()},
                 "stuck": summary.get("stuck_claims", 0), "open_now": sum(1 for p in ps if p.get("running_here")),
                 "max_open": allowance.browsers(), "working": act["working"], "recent": act["events"][:15], "at": act["now"],
-                "todos": todos_now(c, tid), "documents": recent_documents(), "documents_total": documents_total()}
+                "todos": todos_now(c, tid), "documents": recent_documents(), "documents_total": documents_total(),
+                "linkedin": linkedin_now()}
 
     # ---- live team activity, for the VS Code panel and Claude's tools
     @app.get("/v1/activity")
@@ -955,6 +965,41 @@ def make_app() -> FastAPI:
             raise BadInput(str(e))
         except RuntimeError as e:
             raise HTTPException(502, str(e))
+
+    # ---- the LinkedIn agent (kestrel/linkedin): status, what it did, wins, the switch from dry run to live
+    def li_call(fn, *a):
+        try:
+            return fn(*a)
+        except (RuntimeError, ValueError) as e:
+            raise BadInput(str(e))
+
+    @app.get("/v1/linkedin")
+    def v1_linkedin(hours: float = 72):
+        from .linkedin import manage
+        return manage.overview(hours)
+
+    @app.get("/v1/linkedin/events")
+    def v1_linkedin_events(hours: float = 24):
+        from .linkedin import manage
+        return manage.events(hours)
+
+    @app.get("/v1/linkedin/compare")
+    def v1_linkedin_compare(hours: float = 48):
+        from .linkedin import manage
+        return manage.compare(hours)
+
+    @app.post("/v1/linkedin/{action}")
+    def v1_linkedin_action(action: str, body: dict | None = None):
+        from .linkedin import manage
+        b = body or {}
+        acts = {"start": manage.start, "stop": manage.stop, "live": manage.go_live, "dry": manage.go_dry, "check": manage.check,
+                "login": lambda: manage.login([str(x) for x in b.get("accounts") or []] or None),
+                "import": lambda: manage.import_from(str(b.get("folder") or "")),
+                "do_not_contact": lambda: manage.do_not_contact(str(b.get("name") or ""), bool(b.get("remove"))),
+                "win_done": lambda: manage.win_done(str(b.get("urn") or ""))}
+        if action not in acts:
+            raise HTTPException(404, "no such LinkedIn action")
+        return {"result": li_call(acts[action])}
 
     @app.get("/v1/clients/{cid}/log")
     def v1_client_log(cid: int, days: float = 8):

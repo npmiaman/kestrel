@@ -290,6 +290,28 @@ def wins() -> list[dict]:
     return Store(str(p)).get("wins") or []
 
 
+def win_done(urn: str) -> list[dict]:
+    """Aman has dealt with this yes (client and documents made in Kestrel): take it off the queue."""
+    st = _store(False)
+    if not st:
+        return []
+    left = [w for w in st.get("wins") or [] if w["urn"] != urn]
+    st.set("wins", left)
+    return left
+
+
+def overview(hours: float = 72) -> dict:
+    """Everything the dashboard and chat need in one go."""
+    s = status()
+    c = compare(48)
+    ev = events(hours)
+    return {**s, "wins": wins(), "flags": flags(hours)[:30],
+            "compare": {k: len(c[k]) for k in ("both", "his_only", "ours_only")},
+            "sent": {k: sum(1 for e in ev if e["kind"] == k or e["kind"] == "dry_" + k or (k == "followups" and e["kind"].removeprefix("dry_").startswith("FU")))
+                     for k in ("reply", "callbook", "opener", "followups", "list")},
+            "recent": [{k: e.get(k) for k in ("at", "account", "kind", "name", "text", "sent", "reason")} for e in reversed(ev[-40:])]}
+
+
 def main(args) -> None:
     a = args.action
     if a == "setup":

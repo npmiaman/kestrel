@@ -217,6 +217,34 @@ class Backend:
         where = "erased for good" if forever else "in Kestrel's documents trash (restorable from Home → Documents → Trash)"
         return {**r, "note": f"Deleted {r['kind']} {r['number']} for {r['client']}. The PDF is {where}; its number won't be reused."}
 
+    # ---- the LinkedIn agent (Lakshya's opagent, in kestrel/linkedin) ----
+    def linkedin_status(self) -> dict:
+        o = self._api("GET", "/linkedin")
+        mode = "DRY RUN (reads the inboxes, sends nothing)" if o["dry_run"] else "LIVE (sends on LinkedIn)"
+        seen = {a: t for a, t in (o.get("other_agent_last_seen") or {}).items() if t}
+        return {**{k: o[k] for k in ("running", "dry_run", "accounts", "targets", "last_cycle", "per_account", "doing", "wins", "compare", "sent")},
+                "flags": o["flags"][:15], "other_agent_last_seen": seen,
+                "note": f"{'Running' if o['running'] else 'Stopped'}, {mode}. " + (
+                    "Another agent (Lakshya's own) has been seen sending on: " + ", ".join(seen) + ". Kestrel can't go live until it has been quiet "
+                    f"for {o['quiet_hours']}h. " if seen else "") + "Show wins (people who said yes) and flags (replies that need a person) first."}
+
+    def linkedin_activity(self, hours: float = 24) -> list:
+        return self._api("GET", f"/linkedin/events?hours={float(hours)}")[-200:]
+
+    def linkedin_compare(self, hours: float = 48) -> dict:
+        r = self._api("GET", f"/linkedin/compare?hours={float(hours)}")
+        return {**r, "note": "both = Kestrel's dry run would have sent the same thing his agent sent; his_only = his agent sent it and Kestrel "
+                             "wouldn't have; ours_only = Kestrel would have sent it and his didn't (Claude-written replies never match: his aren't "
+                             "templated, so read those by hand)."}
+
+    def linkedin_action(self, action: str, body: dict | None = None) -> Any:
+        return self._api("POST", f"/linkedin/{action}", body or {})["result"]
+
+    def linkedin_go_live(self) -> dict:
+        if not self.send:
+            raise RuntimeError("This server was started with --no-send, so it can't turn LinkedIn sending on.")
+        return {"result": self.linkedin_action("live")}
+
     def document_rename(self, id: int, name: str) -> dict:
         d = self._api("PATCH", f"/documents/{int(id)}", {"name": name})
         return {"id": d["id"], "name": d["name"], "file_name": d["file_name"], "pdf": d["pdf"],
@@ -833,7 +861,7 @@ INSTRUCTIONS = (
     "send_lead / post_comment. "
     "CLIENTS: Kestrel runs outreach for the clients of the person you're talking to (their agency; speak to them as \"you\", their business as \"we\"/\"our\", never \"the agency\"). Each client has its own browser sessions (profiles), each on its own proxy, "
     "and its own product (set up on one of its sessions, then shared to the client's other sessions with agent_op team_publish). Call "
-    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: every invoice and agreement belongs to one of the clients in clients(): pass their exact name. If the person names someone who isn't a client yet, ask whether to add them (client_add) first; never make a document for a non-client. Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. EMAILS: two emails go to a client's point of contact (client_contact saves their name and email), from aman@trypigeon.in: 'welcome' (agreement and invoice attached) once both are made, and 'tracker' (the live tracker and Calendly link) after the invoice is paid. email_draft writes one; show it word for word and send it with email_send only after the person says so, every time. When an invoice is marked paid, ask whether to send that client the tracker email. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
+    "clients() first. TO-DO: todos() is the team's list of recurring operations: check it each day, do only the 'due' items exactly as their how-to says, tick each off with todo_done(id, note), and never guess how to do one marked needs_how. DOCUMENTS: every invoice and agreement belongs to one of the clients in clients(): pass their exact name. If the person names someone who isn't a client yet, ask whether to add them (client_add) first; never make a document for a non-client. Pigeon doesn't charge GST or any tax right now: never add it, never ask about it. invoice_create and agreement_create make PDF invoices and agreements and open a preview for the person; collect the details first (ask, don't guess), and if `missing` comes back, ask for those and make it again. Our own details live in billing_details. documents() lists what's been made, document_open(id) shows one, document_status marks it sent/paid/signed. EMAILS: two emails go to a client's point of contact (client_contact saves their name and email), from aman@trypigeon.in: 'welcome' (agreement and invoice attached) once both are made, and 'tracker' (the live tracker and Calendly link) after the invoice is paid. email_draft writes one; show it word for word and send it with email_send only after the person says so, every time. When an invoice is marked paid, ask whether to send that client the tracker email. TRACKERS: every client has a Google Sheet tracker (sheet_url in clients()) that logs our Reddit work for them; tracker_log(client) gives the rows to add and client_sheet(client, url) saves a new sheet's link. When the person asks to see, open or preview a client's tracker, call tracker_open(client): it opens the live sheet for them in a Kestrel tab. Never say there's no preview. Read and change a tracker's DATA (rows below the header, the Overview's input cells) with your Google Sheets tools if you have them (e.g. Composio), then tracker_open so they see it. A tracker's FORMAT is locked: never change its columns, headers, tabs, formatting or the Overview's formulas; that needs Aman's approval. LINKEDIN: the LinkedIn agent works Lakshya's and Thea's LinkedIn accounts (openers, follow-ups, replies, call links, demo lists). linkedin_status first. It runs in dry run until the person says to go live; only one agent may send on an account, so Kestrel refuses to go live while Lakshya's own agent is still sending (linkedin_compare shows the two side by side). A 'win' is someone who said yes: offer to add them as a client (client_add, client_contact) and make their invoice and agreement; prices are decided per deal, so ask the person for the price, never assume one. Then linkedin_win_done. Flags are replies only a person should answer: show them. LIVE: activity() shows what every session is doing right now and what the team just did; already_handled(kind, targets) says which people or threads any account already handled or is handling: check it before queueing, writing or commenting, and only work on the free ones. client_run starts the agent on all of a client's sessions at once; client_stop stops them. When the person names a client, work ONLY on that client's sessions and its product: never use one client's "
     "account, product or wording for another. When they ask for something across all clients, go client by client, keep each "
     "client's work on its own sessions, and report per client. Sessions under '(no client)' are not for client work.")
 
@@ -1022,6 +1050,68 @@ def register(srv, backend: Backend) -> None:
     def document_status(id: int, status: str) -> dict:
         """Mark a document: invoices draft / sent / paid / cancelled; agreements draft / sent / signed / cancelled."""
         return b.document_status(id, status)
+
+    @tool
+    def linkedin_status() -> dict:
+        """The LinkedIn agent (Lakshya's and Thea's accounts): running or not, dry run or live, sign-ins, people who said yes (wins),
+        replies that need a person (flags), what it sent or would have sent, and whether Lakshya's own agent is still sending."""
+        return b.linkedin_status()
+
+    @tool
+    def linkedin_activity(hours: float = 24) -> list:
+        """Everything the LinkedIn agent did (or, in dry run, would have done) in the last `hours`: replies read, messages, flags, wins."""
+        return b.linkedin_activity(hours)
+
+    @tool
+    def linkedin_compare(hours: float = 48) -> dict:
+        """Dry run vs Lakshya's live agent on the same people: what both sent, only his, only Kestrel's. Use it before going live."""
+        return b.linkedin_compare(hours)
+
+    @tool
+    def linkedin_start() -> dict:
+        """Start the LinkedIn agent in the background (it stays on, restarts by itself). It keeps its mode: dry run unless gone live."""
+        return {"result": b.linkedin_action("start")}
+
+    @tool
+    def linkedin_stop() -> dict:
+        """Stop the LinkedIn agent."""
+        return {"result": b.linkedin_action("stop")}
+
+    @tool
+    def linkedin_login(accounts: list[str] | None = None) -> dict:
+        """Open each LinkedIn account's own Chrome window (or just the named ones) so the person can sign in. They sign in themselves."""
+        return {"result": b.linkedin_action("login", {"accounts": accounts or []})}
+
+    @tool
+    def linkedin_check() -> dict:
+        """Which LinkedIn account each Chrome window is signed in as."""
+        return {"result": b.linkedin_action("check")}
+
+    @tool
+    def linkedin_go_live() -> dict:
+        """Turn dry run off: the agent starts SENDING on LinkedIn. Only when the person's latest message asks to go live. Kestrel refuses
+        while Lakshya's own agent has sent anything in the last 48h, or before a signed-in dry run; say why and what to do."""
+        return b.linkedin_go_live()
+
+    @tool
+    def linkedin_dry_run() -> dict:
+        """Back to dry run: the agent keeps reading and deciding but sends nothing."""
+        return {"result": b.linkedin_action("dry")}
+
+    @tool
+    def linkedin_do_not_contact(name: str, remove: bool = False) -> dict:
+        """Add a person (full name) to the LinkedIn do-not-contact list, or take them off it with remove=true."""
+        return {"do_not_contact": b.linkedin_action("do_not_contact", {"name": name, "remove": remove})}
+
+    @tool
+    def linkedin_import(folder: str) -> dict:
+        """Bring Lakshya's data from a folder on this Mac: targets.json, config.json (lists only) and pigeon.db. Stays in dry run."""
+        return {"result": b.linkedin_action("import", {"folder": folder})}
+
+    @tool
+    def linkedin_win_done(urn: str) -> dict:
+        """Take a yes off the wins list once it's dealt with (client added, documents made). `urn` is from linkedin_status wins."""
+        return {"wins_left": b.linkedin_action("win_done", {"urn": urn})}
 
     @tool
     def document_rename(id: int, name: str) -> dict:

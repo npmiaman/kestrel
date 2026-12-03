@@ -4,6 +4,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // Panel icons: SVG only, never emoji. Line icons inherit the text colour.
   const GL = {
+    linkedin: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 7.2V11M5.5 5.2v.1M8 11V7.2M8 9c0-1.1.8-1.8 1.8-1.8s1.7.7 1.7 1.8v2"/>',
     pencil: '<path d="M3 13l.9-3.4 6.6-6.6 2.5 2.5-6.6 6.6z"/><path d="M9.3 4.2l2.5 2.5"/>',
     user: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5c.8-2.6 2.7-4 5-4s4.2 1.4 5 4"/>',
     upload: '<path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6"/><path d="M2.5 10v3.5h11V10"/>',
@@ -560,7 +561,7 @@
 
   // The webview files load fresh from disk, but the extension host only updates on a window reload.
   // If they disagree, say so instead of silently half-working.
-  const UI_VERSION = '0.7.30';
+  const UI_VERSION = '0.7.31';
   const stale = document.getElementById('stale');
   stale.querySelector('button').onclick = () => vscode.postMessage({ type: 'reload' });
 
@@ -894,12 +895,14 @@
     const items = working.map(w => `<div class="drow now">${gl('pulse', 12)}<span><b>${esc(w.profile || 'An account')}</b>${w.client ? ` <span class="dmut">${esc(w.client)}</span>` : ''} ${esc(w.doing)}</span></div>`)
       .concat((recent || []).slice(0, 10).map(e => `<div class="drow${e.status === 'claimed' ? ' now' : e.status === 'failed' ? ' mut' : ''}">${gl(KIND_ICON[e.kind] || 'target', 12)}<span>${esc(evLine(e))}${e.subreddit ? ` <span class="dmut">r/${esc(e.subreddit)}</span>` : ''}</span><span class="dside">${esc(agoS(e.updated || e.at))}</span></div>`));
     h += items.length ? `<div class="dcard">${items.join('')}</div>` : `<div class="dquiet">${gl('dot', 8)} Nothing is running.</div>`;
-    const counts = { clients: d.clients.length, documents: allDocs ? allDocs.length : (d.documents_total ?? (d.documents || []).length), chats: histItems.length, todo: due.length };
+    const li = d.linkedin && !d.linkedin.error ? d.linkedin : null;
+    const counts = { clients: d.clients.length, documents: allDocs ? allDocs.length : (d.documents_total ?? (d.documents || []).length), chats: histItems.length, todo: due.length,
+      linkedin: li ? (li.wins || []).length + (li.flags || []).filter(f => f.kind === 'flag' || f.kind === 'reply').length : 0 };
     const tile = (sec, n, label) => `<button class="otile" data-act="section" data-sec="${sec}"><b>${n}</b><span>${esc(label)}</span></button>`;
     const overview = ovTop + `<div class="otiles">${tile('clients', counts.clients, counts.clients === 1 ? 'client' : 'clients')}`
       + `${tile('documents', counts.documents, counts.documents === 1 ? 'document' : 'documents')}${tile('chats', counts.chats, counts.chats === 1 ? 'chat' : 'chats')}`
-      + `${tile('todo', due.length, 'to-dos due')}</div>` + h;
-    const body = { overview, clients: secClients, documents: secDocs, chats: secChats, todo: secTodo, backups: backupsSection() }[section] || overview;
+      + `${tile('todo', due.length, 'to-dos due')}${li && (li.wins || []).length ? tile('linkedin', li.wins.length, li.wins.length === 1 ? 'LinkedIn yes' : 'LinkedIn yeses') : ''}</div>` + h;
+    const body = { overview, clients: secClients, documents: secDocs, linkedin: linkedinSection(d.linkedin), chats: secChats, todo: secTodo, backups: backupsSection() }[section] || overview;
     dash.innerHTML = `<div class="dwrap"><nav class="dnav" aria-label="Sections">${SECTIONS.map(x => `<button class="dni${x.id === section ? ' on' : ''}" data-act="section" data-sec="${x.id}" title="${esc(x.label)}"${x.id === section ? ' aria-current="page"' : ''}>`
       + `${gl(x.icon, 14)}<span>${esc(x.label)}</span>${counts[x.id] ? `<i>${counts[x.id]}</i>` : ''}</button>`).join('')}</nav><div class="dmain">${flash}${body}</div></div>`;
   }
@@ -907,7 +910,7 @@
   // ---- the Home dashboard's sections: one line each in SECTIONS (new parts go here), and a renderer per section.
   const SECTIONS = [
     { id: 'overview', label: 'Overview', icon: 'home' }, { id: 'clients', label: 'Clients', icon: 'briefcase' },
-    { id: 'documents', label: 'Documents', icon: 'folder' }, { id: 'chats', label: 'Chats', icon: 'chat' }, { id: 'todo', label: 'To-do', icon: 'list' },
+    { id: 'documents', label: 'Documents', icon: 'folder' }, { id: 'linkedin', label: 'LinkedIn', icon: 'linkedin' }, { id: 'chats', label: 'Chats', icon: 'chat' }, { id: 'todo', label: 'To-do', icon: 'list' },
     { id: 'backups', label: 'Backups', icon: 'safe' },
   ];
   const TRASH = ':trash'; // the Trash "folder" (a marker no client name starts with)
@@ -976,6 +979,52 @@
         + `${last ? `<span class="dmut">Last: ${esc(last)}</span>` : ''}</button>`;
     }).join('') + (trashDocs.length ? `<button class="dfold dtrash" data-act="docFolder" data-folder="${TRASH}" title="Deleted documents">${gl('trash', 18)}<b>Trash</b>`
       + `<span>${trashDocs.length} deleted</span><span class="dmut">Restore or delete for good</span></button>` : '') + '</div>';
+    return h;
+  }
+  // LinkedIn: Lakshya's agent on his and Thea's accounts (kestrel/linkedin). Dry run until someone says go live; never two senders.
+  const LI_KIND = { reply: 'Reply read', callbook: 'Call link', qual1: 'Question 1', qual2: 'Question 2', qual3: 'Question 3', list: 'List',
+    reminder: 'Call reminder', opener: 'Opener', won: 'Said yes', flag: 'Needs you', held: 'Held back', other_agent: "Lakshya's agent sent",
+    send_failed: 'Send failed', blocked: 'LinkedIn pushed back', list_request: 'Wants the list', opener_skipped: 'Opener skipped', call_booked: 'Call booked' };
+  const liKind = k => { const dry = k.startsWith('dry_'), b = dry ? k.slice(4) : k;
+    return (/^FU\d$/.test(b) ? `Follow-up ${b.slice(2)}` : LI_KIND[b] || b.replace(/_/g, ' ')) + (dry ? ' (would send)' : ''); };
+  function linkedinSection(li) {
+    let h = `<div class="dh"><span>LinkedIn</span><span class="dsub">Lakshya's and Thea's accounts</span><span class="sp"></span>`;
+    if (!li) return h + `</div><div class="dquiet">${gl('linkedin', 12)} Not set up yet. Ask Kestrel to set up the LinkedIn agent.</div>`;
+    if (li.error) return h + `</div><div class="dwarn">${gl('warn', 13)}<span>${esc(li.error)}</span></div>`;
+    h += `<button class="db sm" data-act="li" data-op="login">${gl('linkedin', 10)} Sign in</button>`
+      + `<button class="db sm" data-act="li" data-op="${li.running ? 'stop' : 'start'}">${gl(li.running ? 'stop' : 'play', 10)} ${li.running ? 'Stop' : 'Start'}</button>`
+      + (li.dry_run ? `<button class="db pri sm" data-act="li" data-op="live">Go live</button>` : `<button class="db sm" data-act="li" data-op="dry">Back to dry run</button>`) + '</div>';
+    const now = Date.now() / 1000, seen = li.other_agent_last_seen || {};
+    h += `<div class="dcard bkcard"><div class="bkrow">${gl(li.running ? 'pulse' : 'dot', 14)}<b>${li.running ? 'Running' : 'Stopped'}</b>`
+      + `<span class="dpill ${li.dry_run ? 'st-draft' : 'st-sent'}">${li.dry_run ? 'dry run' : 'live'}</span><span class="sp"></span>`
+      + `<span class="dmut">${li.last_cycle ? `Last check ${esc(String(li.last_cycle).slice(11, 16))} IST` : 'Never checked yet'}</span></div>`
+      + `<div class="dmut bkline">${li.dry_run ? 'Reads both inboxes and decides, but sends nothing.' : 'Sends on LinkedIn.'}${li.doing ? ` Now: ${esc(li.doing)}` : ''}</div>`
+      + (li.accounts || []).map(a => { const p = (li.per_account || {})[a] || {}, t = seen[a] || 0, busy = t && now - t < li.quiet_hours * 3600;
+        return `<div class="drow">${gl(p.login ? 'check' : 'warn', 12)}<span><b>${esc(a)}</b> ${p.login ? 'signed in' : p.login === false ? 'not signed in' : 'not checked yet'}`
+          + `${p.fu_queue ? ` <span class="dmut">${p.fu_queue} follow-ups queued</span>` : ''}</span>`
+          + `<span class="dside">${busy ? `Lakshya's agent sent ${esc(agoS(t))}` : t ? "Lakshya's agent quiet" : ''}</span></div>`; }).join('')
+      + `</div>`;
+    const busyAny = Object.values(seen).some(t => t && now - t < li.quiet_hours * 3600);
+    if (busyAny) h += `<div class="dwarn">${gl('warn', 13)}<span>Lakshya's own agent is still sending on these accounts. Kestrel stays in dry run until it has been quiet for ${li.quiet_hours}h, so nobody gets a message twice.</span></div>`;
+    const c = li.compare || {};
+    if (c.both || c.his_only || c.ours_only) h += `<div class="dquiet">${gl('list', 12)} Last 48h vs Lakshya's agent: ${c.both} the same · ${c.his_only} only his · ${c.ours_only} only Kestrel's <button class="dl" data-act="liAsk" data-q="Compare the LinkedIn dry run with Lakshya's agent and tell me where they differ.">Explain</button></div>`;
+    const wins = li.wins || [];
+    h += `<div class="dh"><span>Said yes</span><span class="dsub">${wins.length ? 'make them a client' : ''}</span></div>`;
+    h += wins.length ? `<div class="dcard dchats">${wins.map(w => `<div class="drowwrap trow"><span class="cst">${gl('check', 12)}</span>`
+        + `<span class="ct"><b>${esc(w.name)}</b> ${esc(w.brand || '')} <span class="dmut">via ${esc(w.account)}${w.email ? ` · ${esc(w.email)}` : ''}</span></span>`
+        + `<button class="db sm pri" data-act="liAsk" data-q="${esc(`${w.name}${w.brand ? ` (${w.brand})` : ''} said yes on LinkedIn${w.email ? `, email ${w.email}` : ''}. They said: "${(w.said || '').slice(0, 200)}". Add them as a client and make their invoice and agreement. Ask me the price.`)}">Make client</button>`
+        + `<button class="db sm" data-act="li" data-op="win_done" data-urn="${esc(w.urn)}">Done</button></div>`).join('')}</div>`
+      : `<div class="dquiet">${gl('dot', 8)} Nobody waiting.</div>`;
+    const flags = (li.flags || []).filter(f => f.kind !== 'other_agent' && f.kind !== 'won').slice(0, 12);
+    h += `<div class="dh"><span>Needs you</span><span class="dsub">${flags.length ? 'replies only a person should answer' : ''}</span></div>`;
+    h += flags.length ? `<div class="dcard">${flags.map(f => `<div class="drow${f.kind === 'send_failed' || f.kind === 'blocked' ? ' mut' : ''}">${gl(f.kind === 'held' || f.kind === 'blocked' || f.kind === 'send_failed' ? 'warn' : 'chat', 12)}`
+        + `<span><b>${esc(f.name || f.account)}</b> <span class="dmut">${esc(liKind(f.kind))} · ${esc(f.account)}</span> ${esc((f.text || '').slice(0, 160))}${f.reason ? ` <span class="dmut">(${esc(f.reason)})</span>` : ''}</span>`
+        + `<span class="dside">${esc(agoS(f.at))}</span></div>`).join('')}</div>`
+      : `<div class="dquiet">${gl('check', 12)} Nothing needs you.</div>`;
+    const recent = (li.recent || []).slice(0, 15);
+    h += `<div class="dh"><span>Recent</span><span class="dsub">last 3 days</span><span class="sp"></span><button class="dl" data-act="liAsk" data-q="What did the LinkedIn agent do today?">Ask Kestrel</button></div>`;
+    h += recent.length ? `<div class="dcard">${recent.map(e => `<div class="drow${e.kind.startsWith('dry_') ? ' mut' : ''}">${gl('linkedin', 12)}<span><b>${esc(liKind(e.kind))}</b> ${esc(e.name || '')} <span class="dmut">${esc(e.account || '')}</span></span><span class="dside">${esc(agoS(e.at))}</span></div>`).join('')}</div>`
+      : `<div class="dquiet">${gl('dot', 8)} Nothing yet.</div>`;
     return h;
   }
   // Backups: every Kestrel database copied every few minutes and once a day, outside Kestrel's own folders (backup.py).
@@ -1099,6 +1148,8 @@
       if (t) { t.state = t.state === 'done' ? 'due' : 'done'; renderDash(); vscode.postMessage({ type: 'todo', op: t.state === 'done' ? 'done' : 'undo', id: t.id }); }
     }
     else if (act === 'todoRun') { pickClient(null); setView('agent'); input.value = "Go through today's to-do list."; input.dispatchEvent(new Event('input')); }
+    else if (act === 'liAsk') { pickClient(null); setView('agent'); input.value = b.dataset.q; input.dispatchEvent(new Event('input')); input.focus(); }
+    else if (act === 'li') vscode.postMessage({ type: 'linkedin', op: b.dataset.op, urn: b.dataset.urn || '' });
   });
   dash.addEventListener('keydown', e => { if (e.target.id === 'todoNew' && e.key === 'Enter') { e.preventDefault(); dash.querySelector('[data-act="todoSave"]').click(); } if (e.target.id === 'todoNew' && e.key === 'Escape') { todoAdding = false; renderDash(); } });
   handlers.dashboard = m => {
